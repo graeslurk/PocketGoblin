@@ -1989,10 +1989,10 @@ local function BuildRulesPage(page)
 
         card, finish = addCard(L["Always keep"])
         AddRow(card, L["Names containing"],
-            L["Items whose name contains one of these words, like potion or elixir. Separate them with commas "
-                .. "and press Enter."],
+            L["Items whose name contains one of these words, like potion or elixir. Not grey items. Separate "
+                .. "them with commas and press Enter."],
             function(parent) return CreateWordsInput(parent) end)
-        AddRow(card, L["Item types"], L["Item types that are never sold."],
+        AddRow(card, L["Item types"], L["Item types that are never sold. Not grey items."],
             function(parent) return CreateTypePicker(parent) end)
         finish()
 
@@ -2013,7 +2013,7 @@ local function BuildRulesPage(page)
                 .. "either."],
             SettingToggle("keepDisenchant", ns.OnRulesChanged))
         NewsDot(card, "keepDisenchant")
-        AddRow(card, L["Valuable items"], L["Items worth more than the amount below."],
+        AddRow(card, L["Valuable items"], L["Items worth more than the amount below. Not grey items."],
             SettingToggle("keepValuable", ns.OnRulesChanged))
         AddDependentRow(card, "keepValuable", L["Worth more than"],
             L["Price per item. Drag, or type an amount like 1g or 50s."],

@@ -414,10 +414,15 @@ end
 -- "type", "valuable", "upgrade", "swapped", "disenchant" or "auction"; nil if
 -- none does. bound: the
 -- item in your bags is soulbound (so it can't be auctioned). Items you flag
--- yourself ignore these rules.
+-- yourself ignore these rules. Grey items only stay when they're an upgrade
+-- for you: otherwise a vendor is the only place they're worth anything.
 local function KeepRule(itemID, bound, link)
+    local name, _, quality, _, _, _, _, _, _, _, price = C_Item.GetItemInfo(itemID)
+    if quality == POOR then
+        if db.protectUpgrades and IsUpgrade(itemID, link) then return "upgrade" end
+        return nil
+    end
     if #db.keepWords > 0 then
-        local name = C_Item.GetItemInfo(itemID)
         if name then
             name = name:lower()
             for _, word in ipairs(db.keepWords) do
@@ -427,10 +432,7 @@ local function KeepRule(itemID, bound, link)
     end
     local classID = select(6, C_Item.GetItemInfoInstant(itemID))
     if classID and db.keepClasses[classID] then return "type" end
-    if db.keepValuable then
-        local price = select(11, C_Item.GetItemInfo(itemID)) or 0
-        if price > db.keepValueLimit then return "valuable" end
-    end
+    if db.keepValuable and (price or 0) > db.keepValueLimit then return "valuable" end
     if db.protectUpgrades and IsUpgrade(itemID, link) then return "upgrade" end
     if db.keepWorn and SwappedTo(itemID) then return "swapped" end
     if db.keepDisenchant and CanDisenchant(itemID, link, bound) then return "disenchant" end

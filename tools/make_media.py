@@ -212,6 +212,22 @@ def main():
         (padded(question), (55, 32, 4)),
     ], grid=44)
 
+    # Violet coin with a white four-pointed sparkle, for gear worth more
+    # disenchanted than sold. In colour and padded like the "?" coin, so it
+    # stands out from the item's own icon.
+    def sparkle(cx, cy, outer, inner):
+        points = []
+        for i in range(8):
+            angle = math.pi / 4 * i - math.pi / 2
+            radius = outer if i % 2 == 0 else inner
+            points.append((cx + radius * math.cos(angle), cy + radius * math.sin(angle)))
+        return lambda x, y: polygon(x, y, points)
+    render_layers("icon-disenchant", 64, [
+        (padded(lambda x, y: circle(x, y, 16, 16, 15.5)), (38, 14, 70)),     # dark rim
+        (padded(lambda x, y: circle(x, y, 16, 16, 13.8)), (150, 90, 255)),   # violet face
+        (padded(sparkle(16, 16, 11, 3)), (255, 255, 255)),
+    ], grid=44)
+
     def funnel(x, y):  # filter funnel, for the junk rules page
         top = tapered_box(x, y, 16, 7, 17, 11.5, 3, 1.2)
         stem = round_rect(x, y, 16, 21.5, 2.2, 5.5, 1)

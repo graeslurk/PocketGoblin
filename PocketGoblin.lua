@@ -79,8 +79,17 @@ local ASK_ICON = "Interface\\AddOns\\" .. ADDON_NAME .. "\\Media\\icon-ask"
 local UPGRADE_ICON = "Interface\\AddOns\\" .. ADDON_NAME .. "\\Media\\icon-upgrade"
 -- The bag icons, for other bag addons' item buttons (Ellesmere.lua).
 ns.ICONS = { coinAtlas = JUNK_ATLAS, coin = FALLBACK_ICON, ask = ASK_ICON, upgrade = UPGRADE_ICON,
-    lock = LOCK_ICON, lockColor = LOCK_COLOR, size = COIN_SIZE }
+    lock = LOCK_ICON, lockColor = LOCK_COLOR, size = COIN_SIZE,
+    disenchant = "Interface\\AddOns\\" .. ADDON_NAME .. "\\Media\\icon-disenchant",
+    outlineScale = 1.35 } -- a black copy of an icon this much bigger, behind it, outlines it
 ns.LAST_BAG = LAST_BAG
+
+-- Makes texture a black copy of icon (another texture), for an outline.
+function ns.CopyAsOutline(texture, icon)
+    local atlas = icon.GetAtlas and icon:GetAtlas()
+    if atlas then texture:SetAtlas(atlas) else texture:SetTexture(icon:GetTexture()) end
+    texture:SetVertexColor(0, 0, 0, 1)
+end
 local ASK_COLOR = { 1, 0.82, 0.25 }
 local SET_FALLBACK_ICON = 134400 -- the question mark the Equipment Manager gives sets without an icon
 local WORN_DAYS = 30 -- gear swapped to this recently is kept (the keepWorn rule)
@@ -271,13 +280,23 @@ local function KnowsDisenchant()
     return IsPlayerSpell ~= nil and IsPlayerSpell(DISENCHANT)
 end
 
--- True if this character could disenchant the item: green, blue or purple
+-- True if the item should be kept for disenchanting: green, blue or purple
 -- weapons and armor (not shirts, tabards or fishing poles). Doesn't check
--- whether your Enchanting skill is high enough for it yet. With Auctionator
--- or TradeSkillMaster, gear whose materials are worth less than its vendor
--- price doesn't count (link: the exact item, for its item level).
-local function CanDisenchant(itemID, link)
-    if not KnowsDisenchant() then return false end
+-- whether your Enchanting skill is high enough for it yet. Characters that
+-- know Disenchant keep it unless Auctionator or TradeSkillMaster says the
+-- materials are worth less than the vendor pays. The rest only keep gear
+-- that isn't soulbound (to mail to an enchanter), and only when the
+-- materials are known to be worth more. link: the exact item, for its item
+-- level. bound: the item is soulbound; nil when unknown, which goes by how
+-- the item binds. Also returns what the materials and the vendor pay, when
+-- known, and whether the item counted as soulbound.
+local function CanDisenchant(itemID, link, bound)
+    if bound == nil then
+        local bindType = select(14, C_Item.GetItemInfo(itemID))
+        bound = bindType == 1 or bindType == 4 -- binds when picked up, or a quest item
+    end
+    local knows = KnowsDisenchant()
+    if bound and not knows then return false end
     local _, _, _, equipLoc, _, classID, subClassID = C_Item.GetItemInfoInstant(itemID)
     if classID ~= WEAPON and classID ~= ARMOR then return false end
     if not equipLoc or equipLoc == "" or COSMETIC_SLOTS[equipLoc] then return false end
@@ -287,7 +306,67 @@ local function CanDisenchant(itemID, link)
     if quality == nil or quality < UNCOMMON or quality > EPIC then return false end
     local materials = ns.DisenchantPrice(itemID, link)
     local price = select(11, C_Item.GetItemInfo(itemID))
-    return not (materials and price and materials < price)
+    local keep
+    if knows then
+        keep = not (materials and price and materials < price)
+    else
+        keep = materials ~= nil and materials > (price or 0)
+    end
+    return keep, materials, price, bound
+end
+
+do
+    -- Item IDs in your equipment sets, from the Equipment Manager; nil until
+    -- needed, and again when a set changes.
+    local setItems
+    local function InEquipmentSet(itemID)
+        if not setItems then
+            setItems = {}
+            local sets = C_EquipmentSet and C_EquipmentSet.GetEquipmentSetIDs and C_EquipmentSet.GetEquipmentSetIDs()
+            for _, setID in ipairs(sets or {}) do
+                for _, id in pairs(C_EquipmentSet.GetItemIDs(setID) or {}) do
+                    if type(id) == "number" and id > 1 then setItems[id] = true end
+                end
+            end
+        end
+        return setItems[itemID] == true
+    end
+
+    function ns.ForgetEquipmentSetItems()
+        setItems = nil
+    end
+
+    -- Whether this character shows the Disenchant icon. Each character
+    -- decides for itself (charData.disenchantIcon); until you choose, it's on
+    -- for characters that know Disenchant and off for the rest.
+    function ns.DisenchantIconOn()
+        local on = charData and charData.disenchantIcon
+        if on == nil then return KnowsDisenchant() end
+        return on
+    end
+
+    function ns.SetDisenchantIcon(on)
+        if charData then charData.disenchantIcon = on end
+    end
+
+    -- True if the item gets the Disenchant icon: its materials are worth
+    -- more than the vendor pays and, for gear that isn't soulbound, more than
+    -- it sells for at the auction house. Shown on gear you keep as well, but
+    -- never on gear in an equipment set, so it isn't disenchanted by mistake.
+    -- A character without Disenchant only sees it on gear that isn't
+    -- soulbound, which it can mail to an enchanter. bound: as for
+    -- CanDisenchant.
+    function ns.ShowsDisenchantIcon(itemID, link, bound)
+        if not (db and itemID and ns.DisenchantIconOn()) then return false end
+        local _, materials, price, soulbound = CanDisenchant(itemID, link, bound)
+        if not materials then return false end
+        local best = price or 0
+        if not soulbound then
+            local auction = AuctionPrice(itemID)
+            if auction and auction > best then best = auction end
+        end
+        return materials > best and not InEquipmentSet(itemID)
+    end
 end
 
 -- True if the item is green or better gear you've put on more than once in
@@ -354,7 +433,7 @@ local function KeepRule(itemID, bound, link)
     end
     if db.protectUpgrades and IsUpgrade(itemID, link) then return "upgrade" end
     if db.keepWorn and SwappedTo(itemID) then return "swapped" end
-    if db.keepDisenchant and CanDisenchant(itemID, link) then return "disenchant" end
+    if db.keepDisenchant and CanDisenchant(itemID, link, bound) then return "disenchant" end
     if WorthAuctioning(itemID, bound) then return "auction" end
 end
 ns.KeepRule = KeepRule
@@ -1056,7 +1135,8 @@ end
 -- The one icon an item in your bags gets, all in the same corner, in this
 -- order: what happens at the vendor ("coin", or "ask" for the "?" coin), then
 -- gear you've set aside on purpose ("lock", then "set", with the set's icon
--- as the second value), then "upgrade" for the rest; nil for none. The third
+-- as the second value), then "upgrade", then "disenchant" for gear worth more
+-- disenchanted than sold; nil for none. The third
 -- value is true for junk that sells (to grey it out). otherArrow: another
 -- upgrade arrow already shows on it (Pawn's or the game's).
 local function ItemIcon(bag, slot, info, otherArrow)
@@ -1070,6 +1150,7 @@ local function ItemIcon(bag, slot, info, otherArrow)
     local sets = db.setIcon and EquipmentSets(bag, slot)
     if sets then return "set", SetIconFor(sets), junk end
     if not otherArrow and ShowsUpgradeArrow(info.hyperlink) then return "upgrade", nil, junk end
+    if ns.ShowsDisenchantIcon(info.itemID, info.hyperlink, info.isBound) then return "disenchant", nil, junk end
     return nil, nil, junk
 end
 ns.ItemIcon = ItemIcon
@@ -1078,19 +1159,65 @@ ns.ItemIcon = ItemIcon
 -- bags follow it too).
 ns.PawnShowsBagArrows = PawnShowsBagArrows
 
--- Paints the icons on an item button in the bags; bag nil clears them.
--- Also for Bagnon's item buttons (Bagnon.lua), which know their own slot.
-local function PaintItemOverlay(button, bag, slot)
-    local info = bag and C_Container.GetContainerItemInfo(bag, slot)
-    -- No arrow of ours when Pawn draws its own in these bags, or the game's shows.
-    local otherArrow = PawnShowsBagArrows() or (button.UpgradeIcon and button.UpgradeIcon:IsShown())
-    local icon, setIcon, junk = ItemIcon(bag, slot, info, otherArrow)
-    SetCoin(button, icon == "coin")
-    SetAsk(button, icon == "ask")
-    SetUpgrade(button, icon == "upgrade")
-    SetLock(button, icon == "lock")
-    SetSetIcon(button, icon == "set" and setIcon or nil)
-    SetGreyedOut(button, junk and db.greyOut, info ~= nil and info.isLocked or false)
+local PaintItemOverlay
+do
+    -- A violet coin with a sparkle in the coin's corner, for gear worth more
+    -- disenchanted than sold.
+    local function SetDisenchant(button, show)
+        local icon = button.PocketGoblinDisenchant
+        if show and not icon then
+            icon = button:CreateTexture(nil, "OVERLAY", nil, 7)
+            icon:SetTexture(ns.ICONS.disenchant) -- in colour, not tinted
+            button.PocketGoblinDisenchant = icon
+        end
+        if icon then
+            local size = COIN_SIZE * db.iconScale
+            icon:SetSize(size, size)
+            icon:ClearAllPoints()
+            icon:SetPoint(db.iconCorner, 0, 0)
+            icon:SetShown(show)
+        end
+    end
+
+    -- A black outline around the icon showing (region), so it stands out
+    -- from the item's art: a black copy of it, a little bigger, just under
+    -- it. region nil hides it.
+    local function SetOutline(button, region)
+        local outline = button.PocketGoblinOutline
+        if region and not outline then
+            outline = button:CreateTexture(nil, "OVERLAY", nil, 6) -- just under the icons
+            button.PocketGoblinOutline = outline
+        end
+        if outline then
+            if region then
+                ns.CopyAsOutline(outline, region)
+                local size = region:GetWidth() * ns.ICONS.outlineScale
+                outline:SetSize(size, size)
+                outline:ClearAllPoints()
+                outline:SetPoint("CENTER", region)
+            end
+            outline:SetShown(region ~= nil)
+        end
+    end
+
+    -- Paints the icons on an item button in the bags; bag nil clears them.
+    -- Also for Bagnon's item buttons (Bagnon.lua), which know their own slot.
+    function PaintItemOverlay(button, bag, slot)
+        local info = bag and C_Container.GetContainerItemInfo(bag, slot)
+        -- No arrow of ours when Pawn draws its own in these bags, or the game's shows.
+        local otherArrow = PawnShowsBagArrows() or (button.UpgradeIcon and button.UpgradeIcon:IsShown())
+        local icon, setIcon, junk = ItemIcon(bag, slot, info, otherArrow)
+        SetCoin(button, icon == "coin")
+        SetAsk(button, icon == "ask")
+        SetUpgrade(button, icon == "upgrade")
+        SetLock(button, icon == "lock")
+        SetSetIcon(button, icon == "set" and setIcon or nil)
+        SetGreyedOut(button, junk and db.greyOut, info ~= nil and info.isLocked or false)
+        SetDisenchant(button, icon == "disenchant")
+        SetOutline(button, icon == "coin" and button.PocketGoblinIcon or icon == "ask" and button.PocketGoblinAsk
+            or icon == "lock" and button.PocketGoblinLock or icon == "upgrade" and button.PocketGoblinUpgrade
+            or icon == "disenchant" and button.PocketGoblinDisenchant or nil)
+    end
 end
 ns.PaintItemOverlay = PaintItemOverlay
 
@@ -1226,6 +1353,18 @@ local function RegisterBaganatorPlugin()
                 return arrow
             end,
             { corner = "top_left", priority = 2 })
+        Baganator.API.RegisterCornerWidget(L["Pocket Goblin: disenchant"], "pocketgoblin_disenchant",
+            function(_, details)
+                if not details.itemID then return nil end -- item info not ready yet
+                return ns.ShowsDisenchantIcon(details.itemID, details.itemLink, details.isBound)
+            end,
+            function(itemButton)
+                local icon = itemButton:CreateTexture(nil, "OVERLAY")
+                icon:SetTexture(ns.ICONS.disenchant)
+                icon:SetSize(15, 15)
+                return icon
+            end,
+            { corner = "top_left", priority = 3 })
     end
 end
 
@@ -2549,9 +2688,11 @@ local function AddTooltipLine(tooltip, data)
             0.54, 0.55, 0.58, 1, 1, 1)
     end
     -- Under "kept (for disenchanting)": what the materials sell for.
+    local addedDisenchant = false
     local function AddDisenchantPrice(link)
         local materials, source = ns.DisenchantPrice(data.id, link)
         if not materials then return end
+        addedDisenchant = true
         tooltip:AddDoubleLine("   " .. (L["Disenchant value (%s)"]):format(source), GetMoneyString(materials, true),
             0.54, 0.55, 0.58, 1, 1, 1)
     end
@@ -2586,6 +2727,15 @@ local function AddTooltipLine(tooltip, data)
             if rule == "auction" then AddAuctionPrice() end
             if rule == "disenchant" then AddDisenchantPrice(info.hyperlink) end
         end
+    end
+    -- With the Disenchant icon: what disenchanting it would bring in.
+    local inBags = info and info.itemID == data.id
+    local link = inBags and info.hyperlink or nil
+    if not addedDisenchant and db.tooltipValue
+        and ns.ShowsDisenchantIcon(data.id, link, inBags and info.isBound or nil) then
+        local materials = ns.DisenchantPrice(data.id, link)
+        tooltip:AddDoubleLine(L["Pocket Goblin: worth disenchanting"], GetMoneyString(materials, true),
+            0.64, 0.53, 1, 1, 1, 1)
     end
     local questGear = ns.QUEST_GEAR[data.id]
     if questGear and db.skipQuestGear and flag == nil then
@@ -3339,7 +3489,9 @@ frame:SetScript("OnEvent", function(_, event, arg1)
         if ns.RefreshEllesmere then ns.RefreshEllesmere() end
     elseif event == "EQUIPMENT_SETS_CHANGED" then
         setIcons = nil -- a set may have a new name or icon
+        ns.ForgetEquipmentSetItems()
         RefreshOverlays()
+        if ns.RefreshEllesmere then ns.RefreshEllesmere() end
     elseif event == "PLAYER_LOGOUT" then
         RecordWorn() -- so gear worn all session counts until now
     elseif event == "SPELLS_CHANGED" then

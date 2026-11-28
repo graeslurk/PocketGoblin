@@ -1967,7 +1967,7 @@ local function BuildRulesPage(page)
 
         card, finish = addCard(L["Recipes"])
         AddRow(card, L["Sell recipes you already know"],
-            L["Recipes whose tooltip says \"Already known\"."],
+            L["Soulbound recipes whose tooltip says \"Already known\". Ones you can trade are kept."],
             SettingToggle("sellKnownRecipes", ns.OnRulesChanged))
         finish()
 
@@ -2585,7 +2585,7 @@ do
         outgrownFirst = { L["Outgrown before you can wear it"], L["Soulbound mail or plate you learn to wear at "
             .. "40, and will have outgrown by then."] },
         lighterArmor = { L["Lighter armor"], L["Soulbound armor lighter than the kind you wear."] },
-        knownRecipe = { L["Known recipes"], L["Recipes you already know."] },
+        knownRecipe = { L["Known recipes"], L["Soulbound recipes you already know."] },
         you = { L["You or an addon"], L["Sold by you, or by another addon that sells junk."] },
         earlier = { L["Earlier sales"], L["Pocket Goblin's sales from before it saved which rule sold them."] },
     }
@@ -4411,7 +4411,7 @@ local function WelcomeSummary()
     if db.sellSoulbound then sells[#sells + 1] = L["Soulbound gear you can't use"] end
     if db.sellOutgrown then sells[#sells + 1] = L["Soulbound gear you've outgrown"] end
     if db.sellLighterArmor then sells[#sells + 1] = L["Soulbound armor lighter than you wear"] end
-    if db.sellKnownRecipes then sells[#sells + 1] = L["Recipes you already know"] end
+    if db.sellKnownRecipes then sells[#sells + 1] = L["Soulbound recipes you already know"] end
     sells[#sells + 1] = L["Anything you put on the auto-sell list"]
 
     if db.autoSell then

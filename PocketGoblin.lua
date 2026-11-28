@@ -116,7 +116,7 @@ local defaults = {
     sellOutgrown = false,  -- sell soulbound gear far below this character's level...
     outgrownLevels = 15,   -- ...by at least this many levels
     sellLighterArmor = false, -- sell soulbound cloth, leather or mail lighter than the heaviest armor you wear
-    sellKnownRecipes = false, -- sell recipes this character already knows
+    sellKnownRecipes = false, -- sell soulbound recipes this character already knows
     merchantPanel = true,  -- sell and buyback panel next to the vendor window
     autoRepair = true,     -- repair at vendors that can
     repairGuild = false,   -- use guild bank funds first
@@ -951,7 +951,11 @@ local function RuleReason(info, bag, slot)
         if heaviest and subClassID < heaviest then return "lighterArmor" end
     end
 
-    if classID == RECIPE and db.sellKnownRecipes and IsKnownRecipe(bag, slot) then return "knownRecipe" end
+    -- Only soulbound ones: a recipe you can trade could still go to an alt,
+    -- a friend or the auction house.
+    if classID == RECIPE and db.sellKnownRecipes and info.isBound and IsKnownRecipe(bag, slot) then
+        return "knownRecipe"
+    end
 end
 
 -- Why the item in a bag slot will be sold, or nil if it won't: your lists

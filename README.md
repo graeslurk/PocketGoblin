@@ -14,7 +14,7 @@ You decide, with simple rules (all can be turned off):
 - **Soulbound gear you can't use**: gear your class can never wear, and mail or plate before you learn it at 40 (off by default)
 - **Soulbound gear you've outgrown**, including mail or plate you'd outgrow before you learn to wear it at 40 (off by default)
 - **Soulbound armor lighter than you wear**, like leather on a warrior (off by default)
-- **Recipes you already know** (off by default)
+- **Soulbound recipes you already know**; ones you can trade are kept (off by default)
 - **Anything on your auto-sell list**
 
 Hover **Preview** on the Junk rules page to see exactly what would be sold right now, and why.

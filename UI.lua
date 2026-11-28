@@ -2013,18 +2013,23 @@ local function BuildRulesPage(page)
                 .. "either."],
             SettingToggle("keepDisenchant", ns.OnRulesChanged))
         NewsDot(card, "keepDisenchant")
-        AddRow(card, L["Valuable items"], L["Items worth more than the amount below. Not grey items."],
-            SettingToggle("keepValuable", ns.OnRulesChanged))
-        AddDependentRow(card, "keepValuable", L["Worth more than"],
-            L["Price per item. Drag, or type an amount like 1g or 50s."],
-            function(parent)
-                return CreateMoneyInput(parent, VALUABLE_LIMITS,
-                    function() return ns.db.keepValueLimit end,
-                    function(copper)
-                        ns.db.keepValueLimit = copper
-                        ns.OnRulesChanged()
-                    end)
-            end)
+        -- Without auction prices, a high vendor price is the only hint that
+        -- an item may be worth more elsewhere. With them, the auction rule
+        -- below does this job, so the rule is off and hidden.
+        if not ns.HasAuctionAddon() then
+            AddRow(card, L["Valuable items"], L["Items worth more than the amount below. Not grey items."],
+                SettingToggle("keepValuable", ns.OnRulesChanged))
+            AddDependentRow(card, "keepValuable", L["Worth more than"],
+                L["Price per item. Drag, or type an amount like 1g or 50s."],
+                function(parent)
+                    return CreateMoneyInput(parent, VALUABLE_LIMITS,
+                        function() return ns.db.keepValueLimit end,
+                        function(copper)
+                            ns.db.keepValueLimit = copper
+                            ns.OnRulesChanged()
+                        end)
+                end)
+        end
         AddRow(card, L["Worth more at the auction house"],
             L["Items that earn more at the auction house than at a vendor, also on your auto-sell list. Not "
                 .. "grey items. Needs Auctionator or TradeSkillMaster; Auctionator prices older than a week "

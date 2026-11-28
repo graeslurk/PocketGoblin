@@ -29,7 +29,7 @@ a coin with a question mark. Epics always ask.
 ## What it never sells
 
 - Anything on your **keep list**
-- Items whose name contains words you choose, item types you pick, or items worth more than a limit
+- Items whose name contains words you choose, item types you pick, or (without Auctionator or TradeSkillMaster) items worth more than a limit. Grey items still sell
 - Weapons and armor that quests ask for
 - **Upgrades**: gear better than what you wear in its slot, or that would fill an empty one. With **Pawn** installed, Pawn decides
 - **Gear you swap to**: green or better gear you've put on more than once in the last 30 days, like a resistance set or a swap weapon. Levelling gear you wore once and replaced still sells

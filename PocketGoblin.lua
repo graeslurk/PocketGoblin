@@ -432,7 +432,11 @@ local function KeepRule(itemID, bound, link)
     end
     local classID = select(6, C_Item.GetItemInfoInstant(itemID))
     if classID and db.keepClasses[classID] then return "type" end
-    if db.keepValuable and (price or 0) > db.keepValueLimit then return "valuable" end
+    -- With Auctionator or TradeSkillMaster, the auction rule below judges
+    -- by real prices instead, and the Rules page hides this one.
+    if db.keepValuable and (price or 0) > db.keepValueLimit and not ns.HasAuctionAddon() then
+        return "valuable"
+    end
     if db.protectUpgrades and IsUpgrade(itemID, link) then return "upgrade" end
     if db.keepWorn and SwappedTo(itemID) then return "swapped" end
     if db.keepDisenchant and CanDisenchant(itemID, link, bound) then return "disenchant" end
@@ -737,6 +741,9 @@ do
     -- Whether Auctionator and TradeSkillMaster are installed, for the settings.
     function ns.AuctionAddons()
         return AuctionatorAPI() ~= nil, TSM_API ~= nil
+    end
+    function ns.HasAuctionAddon()
+        return AuctionatorAPI() ~= nil or TSM_API ~= nil
     end
 end
 

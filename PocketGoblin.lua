@@ -273,8 +273,10 @@ end
 
 -- True if this character could disenchant the item: green, blue or purple
 -- weapons and armor (not shirts, tabards or fishing poles). Doesn't check
--- whether your Enchanting skill is high enough for it yet.
-local function CanDisenchant(itemID)
+-- whether your Enchanting skill is high enough for it yet. With Auctionator
+-- or TradeSkillMaster, gear whose materials are worth less than its vendor
+-- price doesn't count (link: the exact item, for its item level).
+local function CanDisenchant(itemID, link)
     if not KnowsDisenchant() then return false end
     local _, _, _, equipLoc, _, classID, subClassID = C_Item.GetItemInfoInstant(itemID)
     if classID ~= WEAPON and classID ~= ARMOR then return false end
@@ -282,7 +284,10 @@ local function CanDisenchant(itemID)
     if classID == WEAPON and subClassID == FISHING_POLE then return false end
     local quality = C_Item.GetItemQualityByID and C_Item.GetItemQualityByID(itemID)
         or select(3, C_Item.GetItemInfo(itemID))
-    return quality ~= nil and quality >= UNCOMMON and quality <= EPIC
+    if quality == nil or quality < UNCOMMON or quality > EPIC then return false end
+    local materials = ns.DisenchantPrice(itemID, link)
+    local price = select(11, C_Item.GetItemInfo(itemID))
+    return not (materials and price and materials < price)
 end
 
 -- True if the item is green or better gear you've put on more than once in
@@ -349,7 +354,7 @@ local function KeepRule(itemID, bound, link)
     end
     if db.protectUpgrades and IsUpgrade(itemID, link) then return "upgrade" end
     if db.keepWorn and SwappedTo(itemID) then return "swapped" end
-    if db.keepDisenchant and CanDisenchant(itemID) then return "disenchant" end
+    if db.keepDisenchant and CanDisenchant(itemID, link) then return "disenchant" end
     if WorthAuctioning(itemID, bound) then return "auction" end
 end
 ns.KeepRule = KeepRule
@@ -609,6 +614,41 @@ do
         local first = db and db.auctionSource == "tsm" and 2 or 1
         for _, source in ipairs({ SOURCES[first], SOURCES[3 - first] }) do
             local price = source.price(itemID)
+            if price then return price, source.name end
+        end
+    end
+
+    -- What the materials from disenchanting an item sell for, in copper, and
+    -- the addon that priced them, chosen the same way as auction prices. nil
+    -- when neither addon knows the materials' prices. link: the exact item,
+    -- for its item level; the item ID is used without one.
+    local function DisenchantFromAuctionator(itemID, link)
+        local api = AuctionatorAPI()
+        local ok, price
+        if link and api and api.GetDisenchantPriceByItemLink then
+            ok, price = pcall(api.GetDisenchantPriceByItemLink, "Pocket Goblin", link)
+        elseif api and api.GetDisenchantPriceByItemID then
+            ok, price = pcall(api.GetDisenchantPriceByItemID, "Pocket Goblin", itemID)
+        end
+        -- Auctionator says 0 when it has no price for any of the materials.
+        if ok and type(price) == "number" and price > 0 then return price end
+    end
+
+    local function DisenchantFromTSM(itemID)
+        if not (TSM_API and TSM_API.GetCustomPriceValue) then return nil end
+        local ok, price = pcall(TSM_API.GetCustomPriceValue, "destroy", "i:" .. itemID)
+        if ok and type(price) == "number" and price > 0 then return price end
+    end
+
+    local DISENCHANT_SOURCES = {
+        { name = "Auctionator", price = DisenchantFromAuctionator },
+        { name = "TradeSkillMaster", price = DisenchantFromTSM },
+    }
+
+    function ns.DisenchantPrice(itemID, link)
+        local first = db and db.auctionSource == "tsm" and 2 or 1
+        for _, source in ipairs({ DISENCHANT_SOURCES[first], DISENCHANT_SOURCES[3 - first] }) do
+            local price = source.price(itemID, link)
             if price then return price, source.name end
         end
     end
@@ -2508,6 +2548,13 @@ local function AddTooltipLine(tooltip, data)
         tooltip:AddDoubleLine("   " .. (L["Auction price (%s)"]):format(source), GetMoneyString(auction, true),
             0.54, 0.55, 0.58, 1, 1, 1)
     end
+    -- Under "kept (for disenchanting)": what the materials sell for.
+    local function AddDisenchantPrice(link)
+        local materials, source = ns.DisenchantPrice(data.id, link)
+        if not materials then return end
+        tooltip:AddDoubleLine("   " .. (L["Disenchant value (%s)"]):format(source), GetMoneyString(materials, true),
+            0.54, 0.55, 0.58, 1, 1, 1)
+    end
 
     -- In the bags: say why it sells and what the stack is worth.
     local bag, slot = TooltipBagSlot(tooltip)
@@ -2537,6 +2584,7 @@ local function AddTooltipLine(tooltip, data)
             tooltip:AddLine(L["Pocket Goblin: kept ("] .. ns.KeepRuleText(rule, word) .. ")",
                 LOCK_COLOR[1], LOCK_COLOR[2], LOCK_COLOR[3], true)
             if rule == "auction" then AddAuctionPrice() end
+            if rule == "disenchant" then AddDisenchantPrice(info.hyperlink) end
         end
     end
     local questGear = ns.QUEST_GEAR[data.id]

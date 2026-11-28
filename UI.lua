@@ -2009,7 +2009,8 @@ local function BuildRulesPage(page)
             SettingToggle("keepWorn", ns.OnRulesChanged))
         AddRow(card, L["Items to disenchant"],
             L["On characters with Enchanting: green, blue and purple weapons and armor, so you can disenchant "
-                .. "them instead. Never destroyed either."],
+                .. "them instead. Never destroyed either. With Auctionator or TradeSkillMaster, gear whose "
+                .. "materials are worth less than its vendor price is sold instead."],
             SettingToggle("keepDisenchant", ns.OnRulesChanged))
         AddRow(card, L["Valuable items"], L["Items worth more than the amount below."],
             SettingToggle("keepValuable", ns.OnRulesChanged))
@@ -2045,7 +2046,7 @@ local function BuildRulesPage(page)
             AddDependentRow(card, "keepAuction", L["Price from"],
                 L["Whose price counts first. Auctionator: the cheapest listing from your last scan. "
                     .. "TradeSkillMaster: its market value, an average of recent prices. The other is used for "
-                    .. "items the first has no price for."],
+                    .. "items the first has no price for. Disenchant values come from them the same way."],
                 function(parent)
                     return CreateSegmented(parent,
                         { { "auctionator", "Auctionator" }, { "tsm", "TradeSkillMaster" } },

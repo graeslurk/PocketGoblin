@@ -112,7 +112,8 @@ local defaults = {
     cheapWhiteLimit = 1000,     -- ...copper per item (10 silver); not gear, food, drink, ammo or reagents
     sellOldFood = true,    -- sell food/drink when carrying a better kind you can use...
     oldFoodMinBetter = 5,  -- ...and at least this many of it
-    sellSoulbound = false, -- sell soulbound gear this class can never use, or far below its level...
+    sellSoulbound = false, -- sell soulbound gear this class can never use, or can't wear yet
+    sellOutgrown = false,  -- sell soulbound gear far below this character's level...
     outgrownLevels = 15,   -- ...by at least this many levels
     sellLighterArmor = false, -- sell soulbound cloth, leather or mail lighter than the heaviest armor you wear
     sellKnownRecipes = false, -- sell recipes this character already knows
@@ -871,14 +872,16 @@ local REASONS = {
     cheap = L["cheap white item"],
     unusable = L["your class can't use it"],
     outgrown = L["you've outgrown it"],
+    outgrownFirst = L["you'll outgrow it before you can wear it"],
+    notYet = L["you can't wear it yet"],
     lighterArmor = L["lighter armor than you wear"],
     knownRecipe = L["recipe you already know"],
 }
 ns.REASONS = REASONS
 
 -- Which junk rule would sell the item in a bag slot ("grey", "whiteGear",
--- "oldFood", "cheap", "unusable", "outgrown", "lighterArmor" or
--- "knownRecipe"), before your lists and keep rules have their say (see
+-- "oldFood", "cheap", "unusable", "notYet", "outgrown", "outgrownFirst",
+-- "lighterArmor" or "knownRecipe"), before your lists and keep rules have their say (see
 -- JunkReason). info is the slot's C_Container.GetContainerItemInfo.
 local function RuleReason(info, bag, slot)
     local itemID, quality = info.itemID, info.quality
@@ -912,11 +915,30 @@ local function RuleReason(info, bag, slot)
         if price > 0 and price < db.cheapWhiteLimit then return "cheap" end
     end
 
-    if isGear and info.isBound and quality and quality <= EPIC and db.sellSoulbound then
-        if not CanClassUse(classID, subClassID) then return "unusable" end
-        local requiredLevel = select(5, C_Item.GetItemInfo(itemID)) or 0
-        if requiredLevel > 0 and requiredLevel <= UnitLevel("player") - db.outgrownLevels then
-            return "outgrown"
+    -- Soulbound gear you can't use or have outgrown. Not fishing poles,
+    -- which no class lists and nobody outgrows.
+    if isGear and info.isBound and quality and quality <= EPIC and (db.sellSoulbound or db.sellOutgrown)
+        and not (classID == WEAPON and subClassID == FISHING_POLE) then
+        local level = UnitLevel("player")
+        -- Mail on a hunter or shaman, plate on a warrior or paladin, before
+        -- they learn to wear it at 40.
+        local notYet = false
+        if classID == ARMOR and level < 40 and subClassID > CLOTH and subClassID <= PLATE then
+            local heaviest = HeaviestArmor()
+            notYet = heaviest ~= nil and subClassID > heaviest
+        end
+        if db.sellSoulbound then
+            if not CanClassUse(classID, subClassID) then return "unusable" end
+            if notYet then return "notYet" end
+        end
+        if db.sellOutgrown then
+            -- The level it's meant for: its required level, or its item level
+            -- for gear without one, like many quest rewards.
+            local _, _, _, itemLevel, requiredLevel = C_Item.GetItemInfo(itemID)
+            local forLevel = (requiredLevel or 0) > 0 and requiredLevel or itemLevel or 0
+            if forLevel > 0 and forLevel <= level - db.outgrownLevels then return "outgrown" end
+            -- Armor you can't wear yet that you'll have outgrown by 40.
+            if notYet and forLevel > 0 and forLevel <= 40 - db.outgrownLevels then return "outgrownFirst" end
         end
     end
 
@@ -1447,7 +1469,7 @@ local function Debug(toChat)
         (ns.GetJunkSummary()))
     local settings = {}
     for _, key in ipairs({ "autoSell", "sellGreys", "sellWhiteGear", "sellOldFood", "sellCheapWhites",
-        "sellSoulbound", "skipQuestGear", "keepValuable", "autoRepair", "destroyButton", "messages" }) do
+        "sellSoulbound", "sellOutgrown", "skipQuestGear", "keepValuable", "autoRepair", "destroyButton", "messages" }) do
         settings[#settings + 1] = key .. "=" .. tostring(db[key])
     end
     add("Settings: %s", table.concat(settings, ", "))
@@ -2999,11 +3021,14 @@ local function UpgradeProfile(profile)
     -- "Off" still showed summaries, so it's now called that ("none" is new).
     if profile.messages == "off" then profile.messages = "summaries" end
     profile.chat, profile.goblinVoice, profile.milestones = nil, nil, nil
-    -- "Gear your class can't use" and "outgrown gear" became one rule.
-    if profile.sellSoulbound == nil and (profile.sellUnusable ~= nil or profile.sellOutgrown ~= nil) then
-        profile.sellSoulbound = (profile.sellUnusable or profile.sellOutgrown) and true or false
+    -- "Gear your class can't use" and "outgrown gear" were two rules, then
+    -- one (sellSoulbound) from 1.1.0 to 1.14.0, and are two again
+    -- (sellSoulbound and sellOutgrown); a profile keeps what it had.
+    if profile.sellSoulbound == nil and profile.sellUnusable ~= nil then
+        profile.sellSoulbound = profile.sellUnusable
     end
-    profile.sellUnusable, profile.sellOutgrown = nil, nil
+    if profile.sellOutgrown == nil then profile.sellOutgrown = profile.sellSoulbound end
+    profile.sellUnusable = nil
     -- Removed: the vendor panel always lists your own sales.
     profile.merchantPanelAll = nil
 

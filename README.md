@@ -11,7 +11,8 @@ You decide, with simple rules (all can be turned off):
 - **White weapons and armor** once you're past the starting levels (from level 10 by default)
 - **Food and drink you've outgrown** when you carry enough of something better
 - **Cheap white items** below a price you choose (off by default; never class reagents or profession tools)
-- **Soulbound gear your class can't use, or that you've outgrown** (off by default)
+- **Soulbound gear you can't use**: gear your class can never wear, and mail or plate before you learn it at 40 (off by default)
+- **Soulbound gear you've outgrown**, including mail or plate you'd outgrow before you learn to wear it at 40 (off by default)
 - **Soulbound armor lighter than you wear**, like leather on a warrior (off by default)
 - **Recipes you already know** (off by default)
 - **Anything on your auto-sell list**

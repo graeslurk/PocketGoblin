@@ -1941,11 +1941,16 @@ local function BuildRulesPage(page)
         finish()
 
         card, finish = addCard(L["Soulbound gear"])
-        AddRow(card, L["Sell gear you can't use or have outgrown"],
-            L["Gear your class can never equip, like plate on a mage, or far below your level. Epics too, but they "
-                .. "always wait for your OK."],
+        AddRow(card, L["Sell gear you can't use"],
+            L["Gear your class can never equip, like plate on a mage, and mail or plate you can't wear yet: hunters "
+                .. "and shamans learn mail at 40, warriors and paladins plate. Epics too, but they always wait for "
+                .. "your OK."],
             SettingToggle("sellSoulbound", ns.OnRulesChanged))
-        AddDependentRow(card, "sellSoulbound", L["Levels below you"],
+        AddRow(card, L["Sell outgrown gear"],
+            L["Gear far below your level, and mail or plate you'll have outgrown by the time you can wear it at 40. "
+                .. "Epics too, but they always wait for your OK."],
+            SettingToggle("sellOutgrown", ns.OnRulesChanged))
+        AddDependentRow(card, "sellOutgrown", L["Levels below you"],
             L["How far below your level counts as outgrown."],
             function(parent)
                 return CreateSlider(parent, 5, 30, 1, function() return ns.db.outgrownLevels end,
@@ -2574,7 +2579,11 @@ do
         cheap = { L["Cheap white items"], L["White items worth less than the limit you set."] },
         oldFood = { L["Old food & drink"], L["Food and drink you've outgrown: you carry better."] },
         unusable = { L["Unusable gear"], L["Gear your class can never use, like plate on a mage: white gear, and soulbound gear."] },
-        outgrown = { L["Outgrown gear"], L["Soulbound gear whose required level is far below yours."] },
+        outgrown = { L["Outgrown gear"], L["Soulbound gear far below your level: its required level, or its "
+            .. "item level when it has none."] },
+        notYet = { L["Gear you can't wear yet"], L["Soulbound mail or plate before you learn to wear it at 40."] },
+        outgrownFirst = { L["Outgrown before you can wear it"], L["Soulbound mail or plate you learn to wear at "
+            .. "40, and will have outgrown by then."] },
         lighterArmor = { L["Lighter armor"], L["Soulbound armor lighter than the kind you wear."] },
         knownRecipe = { L["Known recipes"], L["Recipes you already know."] },
         you = { L["You or an addon"], L["Sold by you, or by another addon that sells junk."] },
@@ -4399,7 +4408,8 @@ local function WelcomeSummary()
     if db.sellCheapWhites then
         sells[#sells + 1] = L["White items worth less than "] .. GetMoneyString(db.cheapWhiteLimit, true)
     end
-    if db.sellSoulbound then sells[#sells + 1] = L["Soulbound gear your class can't use or you've outgrown"] end
+    if db.sellSoulbound then sells[#sells + 1] = L["Soulbound gear you can't use"] end
+    if db.sellOutgrown then sells[#sells + 1] = L["Soulbound gear you've outgrown"] end
     if db.sellLighterArmor then sells[#sells + 1] = L["Soulbound armor lighter than you wear"] end
     if db.sellKnownRecipes then sells[#sells + 1] = L["Recipes you already know"] end
     sells[#sells + 1] = L["Anything you put on the auto-sell list"]

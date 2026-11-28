@@ -13,6 +13,18 @@ local L = ns.L
 -- a dot.
 ns.WHATS_NEW = {
     {
+        version = "1.14.0",
+        chat = L["a Disenchant icon on gear worth more disenchanted than sold"],
+        points = {
+            { text = L["Disenchant icon: a violet coin on gear whose materials sell for more than the vendor pays. Needs Auctionator or TradeSkillMaster."],
+                page = "bags", setting = "disenchantIcon" },
+            { text = L["Items to disenchant now sells gear whose materials are worth less than its vendor price. Characters without Enchanting keep gear that isn't soulbound when it's worth disenchanting, to mail to your enchanter."],
+                page = "rules", setting = "keepDisenchant" },
+            { text = L["The Bags page shows each icon on one of your items, and the icons in your bags have a black outline so they stand out."],
+                page = "bags" },
+        },
+    },
+    {
         version = "1.13.0",
         chat = L["choose whose auction prices count, and see the price an item is kept for"],
         points = {

@@ -29,6 +29,10 @@ local function Mark(button)
     mark:SetAllPoints(button)
     mark:SetFrameLevel(parent:GetFrameLevel() + 1)
     mark.icon = mark:CreateTexture(nil, "OVERLAY", nil, 7)
+    -- A black outline around it (a bigger black copy), so it stands out
+    -- from the item's art.
+    mark.outline = mark:CreateTexture(nil, "OVERLAY", nil, 6)
+    mark.outline:SetPoint("CENTER", mark.icon)
     -- The equipment set's own icon, in a thin dark frame.
     mark.setBorder = mark:CreateTexture(nil, "OVERLAY", nil, 5)
     mark.setBorder:SetColorTexture(0, 0, 0, 0.9)
@@ -66,6 +70,7 @@ local function Paint(button, data)
     mark.icon:ClearAllPoints()
     mark.setBorder:ClearAllPoints()
     mark.icon:SetShown(icon ~= "set")
+    mark.outline:SetShown(icon ~= "set")
     mark.setBorder:SetShown(icon == "set")
     mark.setIcon:SetShown(icon == "set")
     if icon == "set" then
@@ -77,12 +82,14 @@ local function Paint(button, data)
             mark.icon:SetAtlas(icons.coinAtlas)
         else
             mark.icon:SetTexture(icon == "coin" and icons.coin or icon == "ask" and icons.ask
-                or icon == "upgrade" and icons.upgrade or icons.lock)
+                or icon == "upgrade" and icons.upgrade or icon == "disenchant" and icons.disenchant or icons.lock)
         end
         local color = icon == "lock" and icons.lockColor or { 1, 1, 1 }
         mark.icon:SetVertexColor(color[1], color[2], color[3])
         local scale = icon == "lock" and 0.85 or 1
         mark.icon:SetSize(size * scale, size * scale)
+        mark.outline:SetSize(size * scale * icons.outlineScale, size * scale * icons.outlineScale)
+        ns.CopyAsOutline(mark.outline, mark.icon)
         mark.icon:SetPoint(corner, button, corner, 0, 0)
     end
     mark:Show()

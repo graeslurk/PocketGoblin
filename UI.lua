@@ -2008,9 +2008,11 @@ local function BuildRulesPage(page)
                 .. "swap weapon. Gear you wore once and replaced, like while levelling, can still be sold."],
             SettingToggle("keepWorn", ns.OnRulesChanged))
         AddRow(card, L["Items to disenchant"],
-            L["On characters with Enchanting: green, blue and purple weapons and armor, so you can disenchant "
-                .. "them instead. Never destroyed either."],
+            L["Green, blue and purple weapons and armor worth more disenchanted than sold. On characters "
+                .. "without Enchanting, only gear that isn't soulbound, to mail to your enchanter. Never destroyed "
+                .. "either."],
             SettingToggle("keepDisenchant", ns.OnRulesChanged))
+        NewsDot(card, "keepDisenchant")
         AddRow(card, L["Valuable items"], L["Items worth more than the amount below."],
             SettingToggle("keepValuable", ns.OnRulesChanged))
         AddDependentRow(card, "keepValuable", L["Worth more than"],
@@ -2045,7 +2047,7 @@ local function BuildRulesPage(page)
             AddDependentRow(card, "keepAuction", L["Price from"],
                 L["Whose price counts first. Auctionator: the cheapest listing from your last scan. "
                     .. "TradeSkillMaster: its market value, an average of recent prices. The other is used for "
-                    .. "items the first has no price for."],
+                    .. "items the first has no price for. Disenchant values come from them the same way."],
                 function(parent)
                     return CreateSegmented(parent,
                         { { "auctionator", "Auctionator" }, { "tsm", "TradeSkillMaster" } },
@@ -2097,22 +2099,118 @@ local LIMITS = { 1, 10, 25, 50, 100, 200, 500, 1000, 2500, 5000, 10000, 20000, 3
 
 -- Icons in the bags, the destroy button and the bag space warning.
 local function BuildBagsPage(page)
+    -- A small item slot left of a row's toggle, showing what the setting
+    -- does to an item in the bags: its icon in the chosen corner and size.
+    -- look: { texture, color, scale, framed, greyed, item }; item is the
+    -- sample item's icon.
+    local SLOT = 36
+    local previews = {}
+    local function UpdatePreviews()
+        local db = ns.db
+        for _, preview in ipairs(previews) do
+            local look, mark = preview.look, preview.mark
+            local size = ns.ICONS.size * db.iconScale * SLOT / 37 * (look.scale or 1)
+            mark:SetSize(size, size)
+            if preview.outline then
+                preview.outline:SetSize(size * ns.ICONS.outlineScale, size * ns.ICONS.outlineScale)
+            end
+            mark:ClearAllPoints()
+            mark:SetPoint(db.iconCorner, preview.slot, db.iconCorner, look.framed and 1 or 0,
+                look.framed and -1 or 0)
+        end
+    end
+    local function WithPreview(look, makeToggle)
+        return function(parent)
+            local holder = CreateFrame("Frame", nil, parent)
+            local toggle = makeToggle(holder)
+            toggle:SetPoint("RIGHT")
+            holder:SetSize(SLOT + 16 + toggle:GetWidth(), SLOT)
+
+            local slot = CreateFrame("Frame", nil, holder)
+            slot:SetSize(SLOT, SLOT)
+            slot:SetPoint("LEFT")
+            local edge = slot:CreateTexture(nil, "BACKGROUND")
+            edge:SetAllPoints()
+            edge:SetColorTexture(0, 0, 0, 1)
+            local item = slot:CreateTexture(nil, "ARTWORK")
+            item:SetPoint("TOPLEFT", 1, -1)
+            item:SetPoint("BOTTOMRIGHT", -1, 1)
+            item:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+            item:SetTexture(look.item)
+            if look.greyed then
+                item:SetDesaturated(true)
+                item:SetAlpha(0.6)
+            end
+
+            local mark, outline
+            if look.texture then
+                mark = CreateFrame("Frame", nil, slot)
+                mark:SetFrameLevel(slot:GetFrameLevel() + 2)
+                local art = mark:CreateTexture(nil, "OVERLAY", nil, 2)
+                if look.framed then
+                    local border = mark:CreateTexture(nil, "OVERLAY", nil, 1)
+                    border:SetAllPoints()
+                    border:SetColorTexture(0, 0, 0, 0.9)
+                    art:SetPoint("TOPLEFT", 1, -1)
+                    art:SetPoint("BOTTOMRIGHT", -1, 1)
+                    art:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+                else
+                    art:SetAllPoints()
+                    -- The black outline the bags give it.
+                    outline = mark:CreateTexture(nil, "OVERLAY", nil, 1)
+                    outline:SetPoint("CENTER")
+                end
+                if C_Texture and C_Texture.GetAtlasInfo and type(look.texture) == "string"
+                    and C_Texture.GetAtlasInfo(look.texture) then
+                    art:SetAtlas(look.texture)
+                else
+                    art:SetTexture(look.texture)
+                end
+                if look.color then art:SetVertexColor(look.color[1], look.color[2], look.color[3]) end
+                if outline then ns.CopyAsOutline(outline, art) end
+                previews[#previews + 1] = { look = look, mark = mark, slot = slot, outline = outline }
+            end
+            UpdatePreviews()
+            holder:SetScript("OnShow", UpdatePreviews) -- another profile may size them differently
+            return holder
+        end
+    end
+    local icons = ns.ICONS
+    local hasCoinAtlas = C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(icons.coinAtlas)
+    local coin = hasCoinAtlas and icons.coinAtlas or icons.coin
+    local cloth = C_Item.GetItemIconByID(2589) or 132889 -- Linen Cloth, a typical junk item
+    -- For gear: what you wear on your chest (or legs), else a shield.
+    local gear = GetInventoryItemTexture("player", 5) or GetInventoryItemTexture("player", 7)
+        or "Interface\\Icons\\INV_Shield_06"
+
     CreateCardPage(page, function(addCard)
         local card, finish = addCard(L["Bag icons"])
         AddRow(card, L["Coin icon on junk"], L["Show a coin in the corner of items that will be sold."],
-            SettingToggle("showIcons", ns.OnRulesChanged))
+            WithPreview({ texture = coin, item = cloth }, SettingToggle("showIcons", ns.OnRulesChanged)))
         AddRow(card, L["Grey out junk"], L["Fade and desaturate items that will be sold."],
-            SettingToggle("greyOut", ns.OnRulesChanged))
+            WithPreview({ item = cloth, greyed = true }, SettingToggle("greyOut", ns.OnRulesChanged)))
         AddRow(card, L["Lock on kept items"], L["Show a lock on items on your keep list, in the coin's size and corner."],
-            SettingToggle("keepIcon", ns.OnRulesChanged))
+            WithPreview({ texture = icons.lock, color = icons.lockColor, scale = 0.85, item = gear },
+                SettingToggle("keepIcon", ns.OnRulesChanged)))
         AddRow(card, L["Equipment set icon"],
             L["Show the set's icon from the Equipment Manager on items in one of your equipment sets, which are "
                 .. "never sold."],
-            SettingToggle("setIcon", ns.OnRulesChanged))
+            WithPreview({ texture = "Interface\\Icons\\INV_Shield_06", scale = 0.8, framed = true, item = gear },
+                SettingToggle("setIcon", ns.OnRulesChanged)))
         AddRow(card, L["Upgrade arrow"],
             L["Pocket Goblin's own arrow on gear Pawn says is an upgrade, for when Pawn's bag arrows are off. "
                 .. "Needs Pawn."],
-            SettingToggle("upgradeIcon", ns.OnRulesChanged))
+            WithPreview({ texture = icons.upgrade, item = gear }, SettingToggle("upgradeIcon", ns.OnRulesChanged)))
+        AddRow(card, L["Disenchant icon"],
+            L["Show an icon on gear that's worth more disenchanted than sold. Needs Auctionator or "
+                .. "TradeSkillMaster."],
+            WithPreview({ texture = icons.disenchant, item = gear }, function(parent)
+                return CreateToggle(parent, ns.DisenchantIconOn, function(on)
+                    ns.SetDisenchantIcon(on)
+                    ns.OnRulesChanged()
+                end)
+            end))
+        NewsDot(card, "disenchantIcon")
         AddRow(card, L["Icon size"], L["Size of the coin, lock and other icons."],
             function(parent)
                 return CreateSlider(parent, 0.5, 2, 0.1, function() return ns.db.iconScale end,
@@ -2120,17 +2218,19 @@ local function BuildBagsPage(page)
                     function(value)
                         ns.db.iconScale = value
                         ns.RefreshOverlays()
+                        UpdatePreviews()
                     end)
             end)
         AddRow(card, L["Icon position"],
             L["Which corner of the item the icons sit in. Each item shows one: the coin, then the lock, then the set "
-                .. "icon, then the upgrade arrow."],
+                .. "icon, then the upgrade arrow, then the Disenchant icon."],
             function(parent)
                 return CreateCornerPicker(parent,
                     function() return ns.db.iconCorner end,
                     function(corner)
                         ns.db.iconCorner = corner
                         ns.RefreshOverlays()
+                        UpdatePreviews()
                     end)
             end)
         AddRow(card, "Baganator",

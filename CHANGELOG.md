@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.14.0
+
+New:
+- **Disenchant icon**: a violet coin with a sparkle on gear whose materials sell for more than the vendor pays, so you know what to disenchant. For gear that isn't soulbound, the materials also have to beat its auction price, since selling it there might pay more. It shows on gear you keep too, but never on gear in an equipment set, so you don't disenchant it by mistake. Each character has its own setting on the Bags page: on for characters with Enchanting, off for the rest. Turn it on for an alt and it shows on gear that isn't soulbound, which you can mail to your enchanter. The tooltip says **worth disenchanting** with the materials' value. Needs Auctionator or TradeSkillMaster; with both, **Price from** decides whose prices count first
+- **See the icons on the Bags page**: each icon setting has a small item slot next to it showing the icon on the chest piece you wear, in the corner and size you chose
+
+Changed:
+- **Items to disenchant** sells gear whose materials are worth less than its vendor price, when Auctionator or TradeSkillMaster knows the materials' prices. Gear they have no price for is kept, as before. The tooltip of gear kept for disenchanting shows the materials' value
+- **Characters without Enchanting** now keep gear that isn't soulbound when its materials are worth more than its vendor price, so you can mail it to your enchanter. Soulbound gear still sells as before
+- **Bag icons have a black outline**, so the coin, lock, arrow and the rest stand out from the item's own picture
+
 ## 1.13.0
 
 New:

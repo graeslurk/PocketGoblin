@@ -2012,6 +2012,7 @@ local function BuildRulesPage(page)
                 .. "without Enchanting, only gear that isn't soulbound, to mail to your enchanter. Never destroyed "
                 .. "either."],
             SettingToggle("keepDisenchant", ns.OnRulesChanged))
+        NewsDot(card, "keepDisenchant")
         AddRow(card, L["Valuable items"], L["Items worth more than the amount below."],
             SettingToggle("keepValuable", ns.OnRulesChanged))
         AddDependentRow(card, "keepValuable", L["Worth more than"],
@@ -2209,6 +2210,7 @@ local function BuildBagsPage(page)
                     ns.OnRulesChanged()
                 end)
             end))
+        NewsDot(card, "disenchantIcon")
         AddRow(card, L["Icon size"], L["Size of the coin, lock and other icons."],
             function(parent)
                 return CreateSlider(parent, 0.5, 2, 0.1, function() return ns.db.iconScale end,

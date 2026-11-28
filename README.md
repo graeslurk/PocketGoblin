@@ -33,7 +33,7 @@ a coin with a question mark. Epics always ask.
 - Weapons and armor that quests ask for
 - **Upgrades**: gear better than what you wear in its slot, or that would fill an empty one. With **Pawn** installed, Pawn decides
 - **Gear you swap to**: green or better gear you've put on more than once in the last 30 days, like a resistance set or a swap weapon. Levelling gear you wore once and replaced still sells
-- **Items to disenchant**, on enchanters: green and better weapons and armor
+- **Items to disenchant**: green and better weapons and armor worth more disenchanted than sold (by Auctionator's or TradeSkillMaster's prices for the materials). Characters without Enchanting keep the ones that aren't soulbound, to mail to your enchanter
 - Items that earn at least 10 silver (or an amount you choose) more at the **auction house** than at a vendor, when Auctionator or TradeSkillMaster is installed. With both, choose whose price counts first; Auctionator prices older than a week don't count. The item's tooltip shows the price it's kept for and which addon it came from
 - Items in an **equipment set**, which show the set's icon in your bags
 
@@ -50,7 +50,7 @@ None of these are destroyed by the trash can or Make room either.
 ## In your bags
 
 - **Alt+Right-click** any item to put it on the auto-sell list or the keep list
-- **Coin and lock icons** on junk and kept items, and a green **upgrade arrow** on better gear (with Pawn), in the default bags, Baganator, Bagnon and EllesmereUI's bags, plus **equipment set icons** in the default bags, Bagnon and EllesmereUI's
+- **Coin and lock icons** on junk and kept items, a green **upgrade arrow** on better gear (with Pawn) and a violet **Disenchant icon** on gear worth more disenchanted than sold, in the default bags, Baganator, Bagnon and EllesmereUI's bags, plus **equipment set icons** in the default bags, Bagnon and EllesmereUI's. The settings show how each icon looks on one of your items
 - **Trash can** for when no vendor is near: destroys your cheapest junk, with a confirmation and a value limit for the whole stack. Also on a hotkey
 - **Make room** when your loot doesn't fit: a button on the loot window destroys your cheapest junk and loots, in one click
 - **Open containers**: a button (and a hotkey) opens clams, sacks of loot and other containers, one per click

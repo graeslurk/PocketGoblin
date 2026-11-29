@@ -11,9 +11,11 @@ You decide, with simple rules (all can be turned off):
 - **White weapons and armor** once you're past the starting levels (from level 10 by default)
 - **Food and drink you've outgrown** when you carry enough of something better
 - **Cheap white items** below a price you choose (off by default; never class reagents or profession tools)
-- **Soulbound gear your class can't use, or that you've outgrown** (off by default)
+- **Soulbound gear you can't use**: gear your class can never wear, and mail or plate before you learn it at 40 (off by default)
+- **Soulbound gear you've outgrown**, including mail or plate you'd outgrow before you learn to wear it at 40 (off by default)
+- **Soulbound gear that isn't an upgrade** for you, by Pawn or item level, after you OK it at the vendor (off by default)
 - **Soulbound armor lighter than you wear**, like leather on a warrior (off by default)
-- **Recipes you already know** (off by default)
+- **Soulbound recipes you already know**; ones you can trade are kept (off by default)
 - **Anything on your auto-sell list**
 
 Hover **Preview** on the Junk rules page to see exactly what would be sold right now, and why.
@@ -29,7 +31,7 @@ a coin with a question mark. Epics always ask.
 ## What it never sells
 
 - Anything on your **keep list**
-- Items whose name contains words you choose, item types you pick, or items worth more than a limit
+- Items whose name contains words you choose, item types you pick, or (without Auctionator or TradeSkillMaster) items worth more than a limit. Grey items still sell
 - Weapons and armor that quests ask for
 - **Upgrades**: gear better than what you wear in its slot, or that would fill an empty one. With **Pawn** installed, Pawn decides
 - **Gear you swap to**: green or better gear you've put on more than once in the last 30 days, like a resistance set or a swap weapon. Levelling gear you wore once and replaced still sells

@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.15.0
+
+New:
+- **Ask about gear that isn't an upgrade**: soulbound weapons and armor that aren't an upgrade for you wait for your OK on the vendor page, so you sell levelling gear you've replaced with one click. Pawn decides when you have it, otherwise item level does. On the Junk rules page, under Soulbound gear; off unless you turn it on
+- **Sell outgrown gear** is its own setting now, next to **Sell gear you can't use**, so you can sell gear your class can't wear and keep gear far below your level, or the other way round. Both start the way your old setting was. Mail or plate you can't wear until 40 counts as gear you can't use; if it's so low you'll have outgrown it by 40, it counts as outgrown too. Gear without a required level is judged by its item level
+
+Changed:
+- **Grey items always sell**, even when a keep rule like **Names containing** or **Valuable items** would keep them. Grey gear that's an upgrade for you is still kept
+- **Valuable items** is hidden when Auctionator or TradeSkillMaster is installed: **Worth more at the auction house** does its job better
+- **Sell recipes you already know** only sells soulbound recipes. Ones you can trade are kept
+
+Fixed:
+- **Sell and Sell all on the vendor page** sometimes did nothing until you opened the vendor again. They now sell the items listed, as long as they're still in your bags
+- **Make room** didn't show when loot was left in the loot window that Pocket Goblin thought would fit, like a quest item. It now shows whenever the game says your bags are full
+
 ## 1.14.0
 
 New:

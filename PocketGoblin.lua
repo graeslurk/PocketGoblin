@@ -112,10 +112,12 @@ local defaults = {
     cheapWhiteLimit = 1000,     -- ...copper per item (10 silver); not gear, food, drink, ammo or reagents
     sellOldFood = true,    -- sell food/drink when carrying a better kind you can use...
     oldFoodMinBetter = 5,  -- ...and at least this many of it
-    sellSoulbound = false, -- sell soulbound gear this class can never use, or far below its level...
+    sellSoulbound = false, -- sell soulbound gear this class can never use, or can't wear yet
+    sellOutgrown = false,  -- sell soulbound gear far below this character's level...
     outgrownLevels = 15,   -- ...by at least this many levels
     sellLighterArmor = false, -- sell soulbound cloth, leather or mail lighter than the heaviest armor you wear
-    sellKnownRecipes = false, -- sell recipes this character already knows
+    askNotUpgrade = false, -- sell soulbound gear that isn't an upgrade, always after asking
+    sellKnownRecipes = false, -- sell soulbound recipes this character already knows
     merchantPanel = true,  -- sell and buyback panel next to the vendor window
     autoRepair = true,     -- repair at vendors that can
     repairGuild = false,   -- use guild bank funds first
@@ -414,10 +416,15 @@ end
 -- "type", "valuable", "upgrade", "swapped", "disenchant" or "auction"; nil if
 -- none does. bound: the
 -- item in your bags is soulbound (so it can't be auctioned). Items you flag
--- yourself ignore these rules.
+-- yourself ignore these rules. Grey items only stay when they're an upgrade
+-- for you: otherwise a vendor is the only place they're worth anything.
 local function KeepRule(itemID, bound, link)
+    local name, _, quality, _, _, _, _, _, _, _, price = C_Item.GetItemInfo(itemID)
+    if quality == POOR then
+        if db.protectUpgrades and IsUpgrade(itemID, link) then return "upgrade" end
+        return nil
+    end
     if #db.keepWords > 0 then
-        local name = C_Item.GetItemInfo(itemID)
         if name then
             name = name:lower()
             for _, word in ipairs(db.keepWords) do
@@ -427,9 +434,10 @@ local function KeepRule(itemID, bound, link)
     end
     local classID = select(6, C_Item.GetItemInfoInstant(itemID))
     if classID and db.keepClasses[classID] then return "type" end
-    if db.keepValuable then
-        local price = select(11, C_Item.GetItemInfo(itemID)) or 0
-        if price > db.keepValueLimit then return "valuable" end
+    -- With Auctionator or TradeSkillMaster, the auction rule below judges
+    -- by real prices instead, and the Rules page hides this one.
+    if db.keepValuable and (price or 0) > db.keepValueLimit and not ns.HasAuctionAddon() then
+        return "valuable"
     end
     if db.protectUpgrades and IsUpgrade(itemID, link) then return "upgrade" end
     if db.keepWorn and SwappedTo(itemID) then return "swapped" end
@@ -652,6 +660,14 @@ function IsUpgrade(itemID, link)
     return level > weakest
 end
 
+-- Whether an item is an upgrade for you: true or false, or nil when there's
+-- no telling (Pawn has no answer for it, or its item level isn't known yet).
+function ns.UpgradeVerdict(itemID, link)
+    if PawnReady() then return PawnUpgrade(link or ("item:" .. itemID), false) end
+    if not ItemLevel(link or itemID) then return nil end
+    return IsUpgrade(itemID, link)
+end
+
 do
     -- Auctionator remembers the cheapest listing of its last scan; one
     -- older than this many days is left out, as prices move on.
@@ -735,6 +751,9 @@ do
     -- Whether Auctionator and TradeSkillMaster are installed, for the settings.
     function ns.AuctionAddons()
         return AuctionatorAPI() ~= nil, TSM_API ~= nil
+    end
+    function ns.HasAuctionAddon()
+        return AuctionatorAPI() ~= nil or TSM_API ~= nil
     end
 end
 
@@ -862,14 +881,17 @@ local REASONS = {
     cheap = L["cheap white item"],
     unusable = L["your class can't use it"],
     outgrown = L["you've outgrown it"],
+    outgrownFirst = L["you'll outgrow it before you can wear it"],
+    notYet = L["you can't wear it yet"],
+    notUpgrade = L["not an upgrade for you"],
     lighterArmor = L["lighter armor than you wear"],
     knownRecipe = L["recipe you already know"],
 }
 ns.REASONS = REASONS
 
 -- Which junk rule would sell the item in a bag slot ("grey", "whiteGear",
--- "oldFood", "cheap", "unusable", "outgrown", "lighterArmor" or
--- "knownRecipe"), before your lists and keep rules have their say (see
+-- "oldFood", "cheap", "unusable", "notYet", "outgrown", "outgrownFirst",
+-- "lighterArmor", "notUpgrade" or "knownRecipe"), before your lists and keep rules have their say (see
 -- JunkReason). info is the slot's C_Container.GetContainerItemInfo.
 local function RuleReason(info, bag, slot)
     local itemID, quality = info.itemID, info.quality
@@ -903,11 +925,30 @@ local function RuleReason(info, bag, slot)
         if price > 0 and price < db.cheapWhiteLimit then return "cheap" end
     end
 
-    if isGear and info.isBound and quality and quality <= EPIC and db.sellSoulbound then
-        if not CanClassUse(classID, subClassID) then return "unusable" end
-        local requiredLevel = select(5, C_Item.GetItemInfo(itemID)) or 0
-        if requiredLevel > 0 and requiredLevel <= UnitLevel("player") - db.outgrownLevels then
-            return "outgrown"
+    -- Soulbound gear you can't use or have outgrown. Not fishing poles,
+    -- which no class lists and nobody outgrows.
+    if isGear and info.isBound and quality and quality <= EPIC and (db.sellSoulbound or db.sellOutgrown)
+        and not (classID == WEAPON and subClassID == FISHING_POLE) then
+        local level = UnitLevel("player")
+        -- Mail on a hunter or shaman, plate on a warrior or paladin, before
+        -- they learn to wear it at 40.
+        local notYet = false
+        if classID == ARMOR and level < 40 and subClassID > CLOTH and subClassID <= PLATE then
+            local heaviest = HeaviestArmor()
+            notYet = heaviest ~= nil and subClassID > heaviest
+        end
+        if db.sellSoulbound then
+            if not CanClassUse(classID, subClassID) then return "unusable" end
+            if notYet then return "notYet" end
+        end
+        if db.sellOutgrown then
+            -- The level it's meant for: its required level, or its item level
+            -- for gear without one, like many quest rewards.
+            local _, _, _, itemLevel, requiredLevel = C_Item.GetItemInfo(itemID)
+            local forLevel = (requiredLevel or 0) > 0 and requiredLevel or itemLevel or 0
+            if forLevel > 0 and forLevel <= level - db.outgrownLevels then return "outgrown" end
+            -- Armor you can't wear yet that you'll have outgrown by 40.
+            if notYet and forLevel > 0 and forLevel <= 40 - db.outgrownLevels then return "outgrownFirst" end
         end
     end
 
@@ -920,7 +961,19 @@ local function RuleReason(info, bag, slot)
         if heaviest and subClassID < heaviest then return "lighterArmor" end
     end
 
-    if classID == RECIPE and db.sellKnownRecipes and IsKnownRecipe(bag, slot) then return "knownRecipe" end
+    -- Soulbound gear that isn't an upgrade, by Pawn or item level. The
+    -- answer is a guess, so it always waits for your OK (AsksFirst).
+    if isGear and info.isBound and quality and quality <= EPIC and db.askNotUpgrade
+        and not (classID == WEAPON and subClassID == FISHING_POLE)
+        and ns.UpgradeVerdict(itemID, info.hyperlink) == false then
+        return "notUpgrade"
+    end
+
+    -- Only soulbound ones: a recipe you can trade could still go to an alt,
+    -- a friend or the auction house.
+    if classID == RECIPE and db.sellKnownRecipes and info.isBound and IsKnownRecipe(bag, slot) then
+        return "knownRecipe"
+    end
 end
 
 -- Why the item in a bag slot will be sold, or nil if it won't: your lists
@@ -944,9 +997,10 @@ end
 ns.JunkReason = JunkReason
 
 -- True if an item a junk rule would sell waits for your OK at the vendor:
--- from the askQuality setting up, and epics always. Items on your auto-sell
--- list never ask.
+-- from the askQuality setting up, epics and gear that isn't an upgrade
+-- always. Items on your auto-sell list never ask.
 local function AsksFirst(info, reason)
+    if reason == "notUpgrade" then return true end
     if not reason or reason == "flagged" or not info.quality then return false end
     return info.quality >= math.min(db.askQuality, EPIC)
 end
@@ -1438,7 +1492,7 @@ local function Debug(toChat)
         (ns.GetJunkSummary()))
     local settings = {}
     for _, key in ipairs({ "autoSell", "sellGreys", "sellWhiteGear", "sellOldFood", "sellCheapWhites",
-        "sellSoulbound", "skipQuestGear", "keepValuable", "autoRepair", "destroyButton", "messages" }) do
+        "sellSoulbound", "sellOutgrown", "askNotUpgrade", "skipQuestGear", "keepValuable", "autoRepair", "destroyButton", "messages" }) do
         settings[#settings + 1] = key .. "=" .. tostring(db[key])
     end
     add("Settings: %s", table.concat(settings, ", "))
@@ -1993,9 +2047,11 @@ local function StopSelling()
 end
 
 -- Sells the junk in the bags. asked sells the items that wait for your OK
--- instead (you just gave it), all of them, or only the one at onlyBag and
--- onlySlot.
-local function SellJunk(manual, asked, onlyBag, onlySlot)
+-- instead: approved is the list you OK'd on the vendor page (entries from
+-- ns.GetAskedItems). Your OK is enough for those: the rules aren't asked
+-- again, as an answer can change in between (Pawn sometimes has none for a
+-- moment), so each sells as long as it's still in its slot.
+local function SellJunk(manual, asked, approved)
     if not merchantOpen then
         Print(L["Open a vendor window first."])
         return
@@ -2007,18 +2063,35 @@ local function SellJunk(manual, asked, onlyBag, onlySlot)
     end
     StopSelling()
 
+    -- ok: the vendor page entry you OK'd for this slot, if any.
+    local function sellable(bag, slot, ok)
+        if not ok then return GetSellable(bag, slot, asked) end
+        local info = C_Container.GetContainerItemInfo(bag, slot)
+        if not info or info.itemID ~= ok.info.itemID or info.isLocked or info.hasNoValue then return end
+        local price = select(11, C_Item.GetItemInfo(info.itemID)) or 0
+        if price > 0 then return info, price * (info.stackCount or 1), ok.reason end
+    end
+
     local queue = {}
-    for bag = 0, LAST_BAG do
-        for slot = 1, C_Container.GetContainerNumSlots(bag) do
-            local info = (not onlyBag or (bag == onlyBag and slot == onlySlot)) and GetSellable(bag, slot, asked)
-            if info then
-                queue[#queue + 1] = { bag = bag, slot = slot, itemID = info.itemID }
+    if approved then
+        for _, ok in ipairs(approved) do
+            local info = sellable(ok.bag, ok.slot, ok)
+            if info then queue[#queue + 1] = { bag = ok.bag, slot = ok.slot, itemID = info.itemID, ok = ok } end
+        end
+    else
+        for bag = 0, LAST_BAG do
+            for slot = 1, C_Container.GetContainerNumSlots(bag) do
+                local info = sellable(bag, slot)
+                if info then
+                    queue[#queue + 1] = { bag = bag, slot = slot, itemID = info.itemID }
+                end
             end
         end
     end
 
     if #queue == 0 then
         if manual then Print(ns.Say("nothingToSell", L["Nothing to sell."])) end
+        if asked then ns.UpdateMerchantPanel() end -- drop rows that no longer wait
         return
     end
 
@@ -2040,7 +2113,7 @@ local function SellJunk(manual, asked, onlyBag, onlySlot)
             StopSelling()
             return
         end
-        local info, value, reason = GetSellable(entry.bag, entry.slot, asked)
+        local info, value, reason = sellable(entry.bag, entry.slot, entry.ok)
         if info and info.itemID == entry.itemID then
             C_Container.UseContainerItem(entry.bag, entry.slot)
             sellSummary.count = sellSummary.count + 1
@@ -2990,11 +3063,14 @@ local function UpgradeProfile(profile)
     -- "Off" still showed summaries, so it's now called that ("none" is new).
     if profile.messages == "off" then profile.messages = "summaries" end
     profile.chat, profile.goblinVoice, profile.milestones = nil, nil, nil
-    -- "Gear your class can't use" and "outgrown gear" became one rule.
-    if profile.sellSoulbound == nil and (profile.sellUnusable ~= nil or profile.sellOutgrown ~= nil) then
-        profile.sellSoulbound = (profile.sellUnusable or profile.sellOutgrown) and true or false
+    -- "Gear your class can't use" and "outgrown gear" were two rules, then
+    -- one (sellSoulbound) from 1.1.0 to 1.14.0, and are two again
+    -- (sellSoulbound and sellOutgrown); a profile keeps what it had.
+    if profile.sellSoulbound == nil and profile.sellUnusable ~= nil then
+        profile.sellSoulbound = profile.sellUnusable
     end
-    profile.sellUnusable, profile.sellOutgrown = nil, nil
+    if profile.sellOutgrown == nil then profile.sellOutgrown = profile.sellSoulbound end
+    profile.sellUnusable = nil
     -- Removed: the vendor panel always lists your own sales.
     profile.merchantPanelAll = nil
 

@@ -13,6 +13,18 @@ local L = ns.L
 -- a dot.
 ns.WHATS_NEW = {
     {
+        version = "1.15.0",
+        chat = L["ask about gear that isn't an upgrade, and outgrown gear on its own setting"],
+        points = {
+            { text = L["Ask about gear that isn't an upgrade: soulbound weapons and armor that Pawn, or item level, says aren't an upgrade wait for your OK at a vendor."],
+                page = "rules", setting = "askNotUpgrade" },
+            { text = L["Sell outgrown gear is its own setting now, next to Sell gear you can't use."],
+                page = "rules", setting = "sellOutgrown" },
+            { text = L["Grey items always sell unless they're an upgrade, and Sell recipes you already know only sells soulbound recipes."],
+                page = "rules" },
+        },
+    },
+    {
         version = "1.14.0",
         chat = L["a Disenchant icon on gear worth more disenchanted than sold"],
         points = {

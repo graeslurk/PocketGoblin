@@ -474,6 +474,14 @@ function ns.OnDestroyCancelled()
     lootAfterDestroy = false
 end
 local lootOpen = false -- between LOOT_OPENED and LOOT_CLOSED; the window itself may show a moment later
+-- Your free bag slots when the game last said your bags are full, while this
+-- loot window is open. The game knows best: LootFits can be wrong, say for a
+-- quest item it thinks goes onto a stack you carry.
+local fullAt
+local lastError -- the game's last error while this loot window is open, for /goblin debug
+local FULL_ERRORS = {}
+if ERR_INV_FULL then FULL_ERRORS[ERR_INV_FULL] = true end
+if ERR_BAG_FULL then FULL_ERRORS[ERR_BAG_FULL] = true end
 local ITEM_LOOT = Enum.LootSlotType and Enum.LootSlotType.Item or 1
 local POOR = Enum.ItemQuality and Enum.ItemQuality.Poor or 0
 
@@ -620,6 +628,7 @@ local function MakeRoomState()
         freeSlots = ns.GetFreeBagSlots(),
         itemLoot = lootOpen and HasItemLoot() or false,
         fits = not lootOpen or LootFits(),
+        full = fullAt ~= nil and ns.GetFreeBagSlots() <= fullAt,
         junk = ns.FindCheapestJunk() ~= nil,
     }
 end
@@ -639,12 +648,12 @@ local function PlaceMakeRoom()
 end
 
 -- Shown while the loot window is open with item loot that doesn't all fit
--- in your bags; greyed out, with the reason in its tooltip, when there's no
+-- in your bags, or that the game said didn't fit; greyed out, with the reason in its tooltip, when there's no
 -- junk it may destroy.
 local function UpdateMakeRoom()
     if not makeRoom then return end
     local state = MakeRoomState()
-    local show = state.setting and state.lootOpen and state.itemLoot and not state.fits
+    local show = state.setting and state.lootOpen and state.itemLoot and (state.full or not state.fits)
     if show then
         PlaceMakeRoom()
         makeRoom:SetEnabled(state.junk)
@@ -657,10 +666,30 @@ end
 -- A line for /goblin debug.
 function ns.DebugMakeRoom(add)
     local state = MakeRoomState()
-    add("Make room: setting %s, loot open %s, free slots %d, item loot %s, fits %s, junk %s, shown %s, loot window %s",
+    add("Make room: setting %s, loot open %s, free slots %d, item loot %s, fits %s, bags full message %s, junk %s, shown %s, loot window %s",
         tostring(state.setting), tostring(state.lootOpen), state.freeSlots, tostring(state.itemLoot),
-        tostring(state.fits), tostring(state.junk), tostring(makeRoom and makeRoom:IsShown() or false),
+        tostring(state.fits), fullAt and ("at " .. fullAt .. " free") or "no", tostring(state.junk),
+        tostring(makeRoom and makeRoom:IsShown() or false),
         LootFrame and (LootFrame:IsShown() and "shown" or "hidden") or "missing")
+    -- Each item left in the loot window, and what LootFits made of it.
+    if not lootOpen then return end
+    add("  last error: %s", lastError or "none")
+    for bag = 0, ns.LAST_BAG or 4 do
+        local free, family = C_Container.GetContainerNumFreeSlots(bag)
+        if (free or 0) > 0 then add("  bag %d: %d free, family %s", bag, free, tostring(family)) end
+    end
+    for slot = 1, GetNumLootItems() do
+        if GetLootSlotType(slot) == ITEM_LOOT then
+            local _, _, quantity, _, _, _, isQuestItem = GetLootSlotInfo(slot)
+            local link = GetLootSlotLink(slot)
+            local itemID, _, _, _, _, classID = link and C_Item.GetItemInfoInstant(link)
+            local carried = itemID and (C_Item.GetItemCount or GetItemCount)(itemID) or 0
+            add("  loot %d: %s x%s, quest %s, stack %s, family %s, class %s, you carry %d", slot,
+                tostring(link), tostring(quantity), tostring(isQuestItem and true or false),
+                tostring(itemID and select(8, C_Item.GetItemInfo(itemID))),
+                tostring(itemID and GetItemFamily(itemID)), tostring(classID), carried)
+        end
+    end
 end
 
 -- A small dark panel in the style of Pocket Goblin's window: a muted gold
@@ -717,15 +746,20 @@ lootEvents:RegisterEvent("LOOT_CLOSED")
 lootEvents:RegisterEvent("LOOT_SLOT_CLEARED")
 lootEvents:RegisterEvent("BAG_UPDATE_DELAYED")
 lootEvents:RegisterEvent("UI_ERROR_MESSAGE") -- "Inventory is full" when an item doesn't fit
-lootEvents:SetScript("OnEvent", function(_, event)
+lootEvents:SetScript("OnEvent", function(_, event, _, message)
     if not LootFrame then return end -- no loot window to attach to
     if event == "LOOT_CLOSED" then
-        lootOpen, lootAfterDestroy = false, false
+        lootOpen, lootAfterDestroy, fullAt, lastError = false, false, nil, nil
         if makeRoom then makeRoom:Hide() end
         return
     end
-    if event == "LOOT_OPENED" then lootOpen = true end
+    if event == "LOOT_OPENED" then lootOpen, fullAt, lastError = true, nil, nil end
     if not lootOpen then return end
+    if event == "UI_ERROR_MESSAGE" then
+        lastError = message and tostring(message)
+        if not FULL_ERRORS[message] then return end
+        fullAt = math.max(fullAt or 0, ns.GetFreeBagSlots())
+    end
     if not makeRoom then CreateMakeRoom() end
     if event == "BAG_UPDATE_DELAYED" and lootAfterDestroy and ns.GetFreeBagSlots() > 0 then
         lootAfterDestroy = false

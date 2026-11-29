@@ -1941,11 +1941,17 @@ local function BuildRulesPage(page)
         finish()
 
         card, finish = addCard(L["Soulbound gear"])
-        AddRow(card, L["Sell gear you can't use or have outgrown"],
-            L["Gear your class can never equip, like plate on a mage, or far below your level. Epics too, but they "
-                .. "always wait for your OK."],
+        AddRow(card, L["Sell gear you can't use"],
+            L["Gear your class can never equip, like plate on a mage, and mail or plate you can't wear yet: hunters "
+                .. "and shamans learn mail at 40, warriors and paladins plate. Epics too, but they always wait for "
+                .. "your OK."],
             SettingToggle("sellSoulbound", ns.OnRulesChanged))
-        AddDependentRow(card, "sellSoulbound", L["Levels below you"],
+        AddRow(card, L["Sell outgrown gear"],
+            L["Gear far below your level, and mail or plate you'll have outgrown by the time you can wear it at 40. "
+                .. "Epics too, but they always wait for your OK."],
+            SettingToggle("sellOutgrown", ns.OnRulesChanged))
+        NewsDot(card, "sellOutgrown")
+        AddDependentRow(card, "sellOutgrown", L["Levels below you"],
             L["How far below your level counts as outgrown."],
             function(parent)
                 return CreateSlider(parent, 5, 30, 1, function() return ns.db.outgrownLevels end,
@@ -1958,11 +1964,16 @@ local function BuildRulesPage(page)
         AddRow(card, L["Sell armor lighter than yours"],
             L["Soulbound cloth, leather or mail lighter than you can wear, like leather on a warrior. Not cloaks."],
             SettingToggle("sellLighterArmor", ns.OnRulesChanged))
+        AddRow(card, L["Ask about gear that isn't an upgrade"],
+            L["Weapons and armor that aren't an upgrade for you, by Pawn if you have it, otherwise by item level. "
+                .. "They always wait for your OK at a vendor."],
+            SettingToggle("askNotUpgrade", ns.OnRulesChanged))
+        NewsDot(card, "askNotUpgrade")
         finish()
 
         card, finish = addCard(L["Recipes"])
         AddRow(card, L["Sell recipes you already know"],
-            L["Recipes whose tooltip says \"Already known\"."],
+            L["Soulbound recipes whose tooltip says \"Already known\". Ones you can trade are kept."],
             SettingToggle("sellKnownRecipes", ns.OnRulesChanged))
         finish()
 
@@ -1989,10 +2000,10 @@ local function BuildRulesPage(page)
 
         card, finish = addCard(L["Always keep"])
         AddRow(card, L["Names containing"],
-            L["Items whose name contains one of these words, like potion or elixir. Separate them with commas "
-                .. "and press Enter."],
+            L["Items whose name contains one of these words, like potion or elixir. Not grey items. Separate "
+                .. "them with commas and press Enter."],
             function(parent) return CreateWordsInput(parent) end)
-        AddRow(card, L["Item types"], L["Item types that are never sold."],
+        AddRow(card, L["Item types"], L["Item types that are never sold. Not grey items."],
             function(parent) return CreateTypePicker(parent) end)
         finish()
 
@@ -2013,18 +2024,23 @@ local function BuildRulesPage(page)
                 .. "either."],
             SettingToggle("keepDisenchant", ns.OnRulesChanged))
         NewsDot(card, "keepDisenchant")
-        AddRow(card, L["Valuable items"], L["Items worth more than the amount below."],
-            SettingToggle("keepValuable", ns.OnRulesChanged))
-        AddDependentRow(card, "keepValuable", L["Worth more than"],
-            L["Price per item. Drag, or type an amount like 1g or 50s."],
-            function(parent)
-                return CreateMoneyInput(parent, VALUABLE_LIMITS,
-                    function() return ns.db.keepValueLimit end,
-                    function(copper)
-                        ns.db.keepValueLimit = copper
-                        ns.OnRulesChanged()
-                    end)
-            end)
+        -- Without auction prices, a high vendor price is the only hint that
+        -- an item may be worth more elsewhere. With them, the auction rule
+        -- below does this job, so the rule is off and hidden.
+        if not ns.HasAuctionAddon() then
+            AddRow(card, L["Valuable items"], L["Items worth more than the amount below. Not grey items."],
+                SettingToggle("keepValuable", ns.OnRulesChanged))
+            AddDependentRow(card, "keepValuable", L["Worth more than"],
+                L["Price per item. Drag, or type an amount like 1g or 50s."],
+                function(parent)
+                    return CreateMoneyInput(parent, VALUABLE_LIMITS,
+                        function() return ns.db.keepValueLimit end,
+                        function(copper)
+                            ns.db.keepValueLimit = copper
+                            ns.OnRulesChanged()
+                        end)
+                end)
+        end
         AddRow(card, L["Worth more at the auction house"],
             L["Items that earn more at the auction house than at a vendor, also on your auto-sell list. Not "
                 .. "grey items. Needs Auctionator or TradeSkillMaster; Auctionator prices older than a week "
@@ -2569,9 +2585,14 @@ do
         cheap = { L["Cheap white items"], L["White items worth less than the limit you set."] },
         oldFood = { L["Old food & drink"], L["Food and drink you've outgrown: you carry better."] },
         unusable = { L["Unusable gear"], L["Gear your class can never use, like plate on a mage: white gear, and soulbound gear."] },
-        outgrown = { L["Outgrown gear"], L["Soulbound gear whose required level is far below yours."] },
+        outgrown = { L["Outgrown gear"], L["Soulbound gear far below your level: its required level, or its "
+            .. "item level when it has none."] },
+        notUpgrade = { L["Not an upgrade"], L["Soulbound gear that wasn't an upgrade, sold after you OK'd it."] },
+        notYet = { L["Gear you can't wear yet"], L["Soulbound mail or plate before you learn to wear it at 40."] },
+        outgrownFirst = { L["Outgrown before you can wear it"], L["Soulbound mail or plate you learn to wear at "
+            .. "40, and will have outgrown by then."] },
         lighterArmor = { L["Lighter armor"], L["Soulbound armor lighter than the kind you wear."] },
-        knownRecipe = { L["Known recipes"], L["Recipes you already know."] },
+        knownRecipe = { L["Known recipes"], L["Soulbound recipes you already know."] },
         you = { L["You or an addon"], L["Sold by you, or by another addon that sells junk."] },
         earlier = { L["Earlier sales"], L["Pocket Goblin's sales from before it saved which rule sold them."] },
     }
@@ -4394,9 +4415,11 @@ local function WelcomeSummary()
     if db.sellCheapWhites then
         sells[#sells + 1] = L["White items worth less than "] .. GetMoneyString(db.cheapWhiteLimit, true)
     end
-    if db.sellSoulbound then sells[#sells + 1] = L["Soulbound gear your class can't use or you've outgrown"] end
+    if db.sellSoulbound then sells[#sells + 1] = L["Soulbound gear you can't use"] end
+    if db.sellOutgrown then sells[#sells + 1] = L["Soulbound gear you've outgrown"] end
     if db.sellLighterArmor then sells[#sells + 1] = L["Soulbound armor lighter than you wear"] end
-    if db.sellKnownRecipes then sells[#sells + 1] = L["Recipes you already know"] end
+    if db.askNotUpgrade then sells[#sells + 1] = L["Soulbound gear that isn't an upgrade, after you OK it"] end
+    if db.sellKnownRecipes then sells[#sells + 1] = L["Soulbound recipes you already know"] end
     sells[#sells + 1] = L["Anything you put on the auto-sell list"]
 
     if db.autoSell then

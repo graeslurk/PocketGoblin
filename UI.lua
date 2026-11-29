@@ -1950,6 +1950,7 @@ local function BuildRulesPage(page)
             L["Gear far below your level, and mail or plate you'll have outgrown by the time you can wear it at 40. "
                 .. "Epics too, but they always wait for your OK."],
             SettingToggle("sellOutgrown", ns.OnRulesChanged))
+        NewsDot(card, "sellOutgrown")
         AddDependentRow(card, "sellOutgrown", L["Levels below you"],
             L["How far below your level counts as outgrown."],
             function(parent)
@@ -1967,6 +1968,7 @@ local function BuildRulesPage(page)
             L["Weapons and armor that aren't an upgrade for you, by Pawn if you have it, otherwise by item level. "
                 .. "They always wait for your OK at a vendor."],
             SettingToggle("askNotUpgrade", ns.OnRulesChanged))
+        NewsDot(card, "askNotUpgrade")
         finish()
 
         card, finish = addCard(L["Recipes"])

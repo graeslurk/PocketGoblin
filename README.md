@@ -13,6 +13,7 @@ You decide, with simple rules (all can be turned off):
 - **Cheap white items** below a price you choose (off by default; never class reagents or profession tools)
 - **Soulbound gear you can't use**: gear your class can never wear, and mail or plate before you learn it at 40 (off by default)
 - **Soulbound gear you've outgrown**, including mail or plate you'd outgrow before you learn to wear it at 40 (off by default)
+- **Soulbound gear that isn't an upgrade** for you, by Pawn or item level, after you OK it at the vendor (off by default)
 - **Soulbound armor lighter than you wear**, like leather on a warrior (off by default)
 - **Soulbound recipes you already know**; ones you can trade are kept (off by default)
 - **Anything on your auto-sell list**

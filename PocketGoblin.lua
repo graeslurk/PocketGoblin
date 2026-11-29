@@ -116,6 +116,7 @@ local defaults = {
     sellOutgrown = false,  -- sell soulbound gear far below this character's level...
     outgrownLevels = 15,   -- ...by at least this many levels
     sellLighterArmor = false, -- sell soulbound cloth, leather or mail lighter than the heaviest armor you wear
+    askNotUpgrade = false, -- sell soulbound gear that isn't an upgrade, always after asking
     sellKnownRecipes = false, -- sell soulbound recipes this character already knows
     merchantPanel = true,  -- sell and buyback panel next to the vendor window
     autoRepair = true,     -- repair at vendors that can
@@ -659,6 +660,14 @@ function IsUpgrade(itemID, link)
     return level > weakest
 end
 
+-- Whether an item is an upgrade for you: true or false, or nil when there's
+-- no telling (Pawn has no answer for it, or its item level isn't known yet).
+function ns.UpgradeVerdict(itemID, link)
+    if PawnReady() then return PawnUpgrade(link or ("item:" .. itemID), false) end
+    if not ItemLevel(link or itemID) then return nil end
+    return IsUpgrade(itemID, link)
+end
+
 do
     -- Auctionator remembers the cheapest listing of its last scan; one
     -- older than this many days is left out, as prices move on.
@@ -874,6 +883,7 @@ local REASONS = {
     outgrown = L["you've outgrown it"],
     outgrownFirst = L["you'll outgrow it before you can wear it"],
     notYet = L["you can't wear it yet"],
+    notUpgrade = L["not an upgrade for you"],
     lighterArmor = L["lighter armor than you wear"],
     knownRecipe = L["recipe you already know"],
 }
@@ -881,7 +891,7 @@ ns.REASONS = REASONS
 
 -- Which junk rule would sell the item in a bag slot ("grey", "whiteGear",
 -- "oldFood", "cheap", "unusable", "notYet", "outgrown", "outgrownFirst",
--- "lighterArmor" or "knownRecipe"), before your lists and keep rules have their say (see
+-- "lighterArmor", "notUpgrade" or "knownRecipe"), before your lists and keep rules have their say (see
 -- JunkReason). info is the slot's C_Container.GetContainerItemInfo.
 local function RuleReason(info, bag, slot)
     local itemID, quality = info.itemID, info.quality
@@ -951,6 +961,14 @@ local function RuleReason(info, bag, slot)
         if heaviest and subClassID < heaviest then return "lighterArmor" end
     end
 
+    -- Soulbound gear that isn't an upgrade, by Pawn or item level. The
+    -- answer is a guess, so it always waits for your OK (AsksFirst).
+    if isGear and info.isBound and quality and quality <= EPIC and db.askNotUpgrade
+        and not (classID == WEAPON and subClassID == FISHING_POLE)
+        and ns.UpgradeVerdict(itemID, info.hyperlink) == false then
+        return "notUpgrade"
+    end
+
     -- Only soulbound ones: a recipe you can trade could still go to an alt,
     -- a friend or the auction house.
     if classID == RECIPE and db.sellKnownRecipes and info.isBound and IsKnownRecipe(bag, slot) then
@@ -979,9 +997,10 @@ end
 ns.JunkReason = JunkReason
 
 -- True if an item a junk rule would sell waits for your OK at the vendor:
--- from the askQuality setting up, and epics always. Items on your auto-sell
--- list never ask.
+-- from the askQuality setting up, epics and gear that isn't an upgrade
+-- always. Items on your auto-sell list never ask.
 local function AsksFirst(info, reason)
+    if reason == "notUpgrade" then return true end
     if not reason or reason == "flagged" or not info.quality then return false end
     return info.quality >= math.min(db.askQuality, EPIC)
 end
@@ -1473,7 +1492,7 @@ local function Debug(toChat)
         (ns.GetJunkSummary()))
     local settings = {}
     for _, key in ipairs({ "autoSell", "sellGreys", "sellWhiteGear", "sellOldFood", "sellCheapWhites",
-        "sellSoulbound", "sellOutgrown", "skipQuestGear", "keepValuable", "autoRepair", "destroyButton", "messages" }) do
+        "sellSoulbound", "sellOutgrown", "askNotUpgrade", "skipQuestGear", "keepValuable", "autoRepair", "destroyButton", "messages" }) do
         settings[#settings + 1] = key .. "=" .. tostring(db[key])
     end
     add("Settings: %s", table.concat(settings, ", "))
@@ -2028,9 +2047,11 @@ local function StopSelling()
 end
 
 -- Sells the junk in the bags. asked sells the items that wait for your OK
--- instead (you just gave it), all of them, or only the one at onlyBag and
--- onlySlot.
-local function SellJunk(manual, asked, onlyBag, onlySlot)
+-- instead: approved is the list you OK'd on the vendor page (entries from
+-- ns.GetAskedItems). Your OK is enough for those: the rules aren't asked
+-- again, as an answer can change in between (Pawn sometimes has none for a
+-- moment), so each sells as long as it's still in its slot.
+local function SellJunk(manual, asked, approved)
     if not merchantOpen then
         Print(L["Open a vendor window first."])
         return
@@ -2042,18 +2063,35 @@ local function SellJunk(manual, asked, onlyBag, onlySlot)
     end
     StopSelling()
 
+    -- ok: the vendor page entry you OK'd for this slot, if any.
+    local function sellable(bag, slot, ok)
+        if not ok then return GetSellable(bag, slot, asked) end
+        local info = C_Container.GetContainerItemInfo(bag, slot)
+        if not info or info.itemID ~= ok.info.itemID or info.isLocked or info.hasNoValue then return end
+        local price = select(11, C_Item.GetItemInfo(info.itemID)) or 0
+        if price > 0 then return info, price * (info.stackCount or 1), ok.reason end
+    end
+
     local queue = {}
-    for bag = 0, LAST_BAG do
-        for slot = 1, C_Container.GetContainerNumSlots(bag) do
-            local info = (not onlyBag or (bag == onlyBag and slot == onlySlot)) and GetSellable(bag, slot, asked)
-            if info then
-                queue[#queue + 1] = { bag = bag, slot = slot, itemID = info.itemID }
+    if approved then
+        for _, ok in ipairs(approved) do
+            local info = sellable(ok.bag, ok.slot, ok)
+            if info then queue[#queue + 1] = { bag = ok.bag, slot = ok.slot, itemID = info.itemID, ok = ok } end
+        end
+    else
+        for bag = 0, LAST_BAG do
+            for slot = 1, C_Container.GetContainerNumSlots(bag) do
+                local info = sellable(bag, slot)
+                if info then
+                    queue[#queue + 1] = { bag = bag, slot = slot, itemID = info.itemID }
+                end
             end
         end
     end
 
     if #queue == 0 then
         if manual then Print(ns.Say("nothingToSell", L["Nothing to sell."])) end
+        if asked then ns.UpdateMerchantPanel() end -- drop rows that no longer wait
         return
     end
 
@@ -2075,7 +2113,7 @@ local function SellJunk(manual, asked, onlyBag, onlySlot)
             StopSelling()
             return
         end
-        local info, value, reason = GetSellable(entry.bag, entry.slot, asked)
+        local info, value, reason = sellable(entry.bag, entry.slot, entry.ok)
         if info and info.itemID == entry.itemID then
             C_Container.UseContainerItem(entry.bag, entry.slot)
             sellSummary.count = sellSummary.count + 1

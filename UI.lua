@@ -1963,6 +1963,10 @@ local function BuildRulesPage(page)
         AddRow(card, L["Sell armor lighter than yours"],
             L["Soulbound cloth, leather or mail lighter than you can wear, like leather on a warrior. Not cloaks."],
             SettingToggle("sellLighterArmor", ns.OnRulesChanged))
+        AddRow(card, L["Ask about gear that isn't an upgrade"],
+            L["Weapons and armor that aren't an upgrade for you, by Pawn if you have it, otherwise by item level. "
+                .. "They always wait for your OK at a vendor."],
+            SettingToggle("askNotUpgrade", ns.OnRulesChanged))
         finish()
 
         card, finish = addCard(L["Recipes"])
@@ -2581,6 +2585,7 @@ do
         unusable = { L["Unusable gear"], L["Gear your class can never use, like plate on a mage: white gear, and soulbound gear."] },
         outgrown = { L["Outgrown gear"], L["Soulbound gear far below your level: its required level, or its "
             .. "item level when it has none."] },
+        notUpgrade = { L["Not an upgrade"], L["Soulbound gear that wasn't an upgrade, sold after you OK'd it."] },
         notYet = { L["Gear you can't wear yet"], L["Soulbound mail or plate before you learn to wear it at 40."] },
         outgrownFirst = { L["Outgrown before you can wear it"], L["Soulbound mail or plate you learn to wear at "
             .. "40, and will have outgrown by then."] },
@@ -4411,6 +4416,7 @@ local function WelcomeSummary()
     if db.sellSoulbound then sells[#sells + 1] = L["Soulbound gear you can't use"] end
     if db.sellOutgrown then sells[#sells + 1] = L["Soulbound gear you've outgrown"] end
     if db.sellLighterArmor then sells[#sells + 1] = L["Soulbound armor lighter than you wear"] end
+    if db.askNotUpgrade then sells[#sells + 1] = L["Soulbound gear that isn't an upgrade, after you OK it"] end
     if db.sellKnownRecipes then sells[#sells + 1] = L["Soulbound recipes you already know"] end
     sells[#sells + 1] = L["Anything you put on the auto-sell list"]
 

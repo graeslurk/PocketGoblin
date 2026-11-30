@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.15.1
+
+Fixed:
+- **What's new no longer runs out of the window**: after a long break the card listed every update you'd missed, and above the History page and the lists, which don't scroll, it grew past the bottom of the window. Now it shows the newest update, with **Newer** and **Older** to step through the rest; **Got it** still clears them all
+
 ## 1.15.0
 
 New:

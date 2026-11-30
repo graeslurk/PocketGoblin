@@ -3986,11 +3986,37 @@ local function CreateNewsCard(parent)
     local headings, points = {}, {}
     local shownHeadings, shownPoints = 0, 0
 
+    local index = 1 -- the update shown, 1 = the newest
     local gotIt = CreateButton(card, L["Got it"], 90, "primary")
     gotIt:SetScript("OnClick", function()
         ns.DismissNews()
+        index = 1
         LayoutNews()
     end)
+
+    -- More than one update since you last looked: one at a time, newest
+    -- first, so the card stays the size of one and fits the window (above
+    -- the lists and the history it doesn't scroll).
+    local count = Text(card, 12, C.muted)
+    local function NavLink(label, step)
+        local link = CreateFrame("Button", nil, card)
+        link.label = Text(link, 12, C.gold)
+        link.label:SetPoint("CENTER")
+        link.label:SetText(label)
+        link:SetSize(link.label:GetStringWidth() + 8, 18)
+        link:SetScript("OnEnter", function(self) self.label:SetTextColor(C.goldHover[1], C.goldHover[2], C.goldHover[3]) end)
+        link:SetScript("OnLeave", function(self) self.label:SetTextColor(C.gold[1], C.gold[2], C.gold[3]) end)
+        link:SetScript("OnClick", function()
+            index = index + step
+            LayoutNews()
+        end)
+        return link
+    end
+    local newer = NavLink(L["< Newer"], -1)
+    local older = NavLink(L["Older >"], 1)
+    older:SetPoint("TOPRIGHT", card, "TOPRIGHT", -16, -18)
+    count:SetPoint("RIGHT", older, "LEFT", -6, 0)
+    newer:SetPoint("RIGHT", count, "LEFT", -6, 0)
 
     local function Heading(i)
         if not headings[i] then headings[i] = Text(card, 12, C.gold) end
@@ -4065,7 +4091,12 @@ local function CreateNewsCard(parent)
     function card:Fill(news)
         shownHeadings, shownPoints = 0, 0
         self.order = {}
-        for _, entry in ipairs(news) do
+        index = math.max(1, math.min(index, #news))
+        local several = #news > 1
+        count:SetText(several and L["%d of %d"]:format(index, #news) or "")
+        newer:SetShown(several and index > 1)
+        older:SetShown(several and index < #news)
+        for _, entry in ipairs({ news[index] }) do
             shownHeadings = shownHeadings + 1
             local heading = Heading(shownHeadings)
             heading:SetText(L["Version %s"]:format(entry.version))

@@ -468,7 +468,7 @@ end
 ------------------------------------------------------------------------
 
 local makeRoom
-local lootAfterDestroy = false -- loot once the junk is gone
+local lootAfterDestroy = false -- the bag of the junk Make room destroys: loot once it's gone
 
 function ns.OnDestroyCancelled()
     lootAfterDestroy = false
@@ -490,71 +490,6 @@ local function HasItemLoot()
         if GetLootSlotType(slot) == ITEM_LOOT then return true end
     end
     return false
-end
-
--- Whether all the item loot fits in your bags: onto stacks you already
--- carry, into free slots, or into a profession bag that takes it (a herb bag
--- for herbs). With 1 free slot and 3 items, it doesn't.
-local CONTAINER_CLASS = Enum.ItemClass and Enum.ItemClass.Container or 1
-local GetItemFamily = C_Item.GetItemFamily or GetItemFamily
-local function LootFits()
-    local LAST = ns.LAST_BAG or 4
-    local bags = {} -- bags with free slots: { free =, family = }
-    for bag = 0, LAST do
-        local free, family = C_Container.GetContainerNumFreeSlots(bag)
-        if free and free > 0 then bags[#bags + 1] = { free = free, family = family or 0 } end
-    end
-    local room = {} -- [itemID] = how many more the stacks you carry take
-    local function stackRoom(itemID, maxStack)
-        if room[itemID] == nil then
-            local total = 0
-            for bag = 0, LAST do
-                for slot = 1, C_Container.GetContainerNumSlots(bag) do
-                    local info = C_Container.GetContainerItemInfo(bag, slot)
-                    if info and info.itemID == itemID then
-                        total = total + math.max(0, maxStack - (info.stackCount or 1))
-                    end
-                end
-            end
-            room[itemID] = total
-        end
-        return room[itemID]
-    end
-    -- Takes a free slot for an item of this family: profession bags first.
-    local function takeSlot(itemFamily)
-        for pass = 1, 2 do
-            for _, bag in ipairs(bags) do
-                local fits = pass == 1 and bag.family ~= 0 and itemFamily ~= 0 and bit.band(bag.family, itemFamily) ~= 0
-                    or pass == 2 and bag.family == 0
-                if fits and bag.free > 0 then
-                    bag.free = bag.free - 1
-                    return true
-                end
-            end
-        end
-        return false
-    end
-
-    for slot = 1, GetNumLootItems() do
-        if GetLootSlotType(slot) == ITEM_LOOT then
-            local _, _, quantity = GetLootSlotInfo(slot)
-            quantity = quantity or 1
-            local link = GetLootSlotLink(slot)
-            local itemID, _, _, _, _, classID = link and C_Item.GetItemInfoInstant(link)
-            local maxStack = itemID and select(8, C_Item.GetItemInfo(itemID)) or 1
-            if itemID and maxStack > 1 then
-                local onStacks = math.min(quantity, stackRoom(itemID, maxStack))
-                room[itemID] = room[itemID] - onStacks
-                quantity = quantity - onStacks
-            end
-            -- Bags only go in ordinary bags, whatever their own family says.
-            local family = itemID and classID ~= CONTAINER_CLASS and GetItemFamily(itemID) or 0
-            for _ = 1, math.ceil(quantity / math.max(maxStack, 1)) do
-                if not takeSlot(family or 0) then return false end
-            end
-        end
-    end
-    return true
 end
 
 -- The item loot, most wanted first: quest items (needed whatever they're
@@ -586,6 +521,91 @@ local function LootByValue()
     return items
 end
 
+-- Whether all the item loot fits in your bags: onto stacks you already
+-- carry, into free slots, into a profession bag that takes it (a herb bag
+-- for herbs) or, for crafting reagents, the reagent bag. With 1 free slot
+-- and 3 items, it doesn't. Looked at in the order Make room loots them, so
+-- when it doesn't fit, also returns the first item left without room:
+-- { family =, reagent = }.
+local CONTAINER_CLASS = Enum.ItemClass and Enum.ItemClass.Container or 1
+local GetItemFamily = C_Item.GetItemFamily or GetItemFamily
+local function LootFits()
+    local LAST = ns.LAST_BAG or 4
+    local bags = {} -- bags with free slots: { free =, family =, reagent = }
+    for bag = 0, LAST do
+        local free, family = C_Container.GetContainerNumFreeSlots(bag)
+        if free and free > 0 then
+            bags[#bags + 1] = { free = free, family = family or 0, reagent = ns.IsReagentBag(bag) }
+        end
+    end
+    local room = {} -- [itemID] = how many more the stacks you carry take
+    local function stackRoom(itemID, maxStack)
+        if room[itemID] == nil then
+            local total = 0
+            for bag = 0, LAST do
+                for slot = 1, C_Container.GetContainerNumSlots(bag) do
+                    local info = C_Container.GetContainerItemInfo(bag, slot)
+                    if info and info.itemID == itemID then
+                        total = total + math.max(0, maxStack - (info.stackCount or 1))
+                    end
+                end
+            end
+            room[itemID] = total
+        end
+        return room[itemID]
+    end
+    -- Takes a free slot for an item of this family: profession bags (or the
+    -- reagent bag, for a reagent) first.
+    local function takeSlot(itemFamily, isReagent)
+        for pass = 1, 2 do
+            for _, bag in ipairs(bags) do
+                local fits = pass == 1 and (bag.reagent and isReagent
+                        or bag.family ~= 0 and itemFamily ~= 0 and bit.band(bag.family, itemFamily) ~= 0)
+                    or pass == 2 and bag.family == 0 and not bag.reagent
+                if fits and bag.free > 0 then
+                    bag.free = bag.free - 1
+                    return true
+                end
+            end
+        end
+        return false
+    end
+
+    for _, item in ipairs(LootByValue()) do
+        local quantity = item.quantity
+        local itemID, _, _, _, _, classID = item.link and C_Item.GetItemInfoInstant(item.link)
+        local maxStack = itemID and select(8, C_Item.GetItemInfo(itemID)) or 1
+        if itemID and maxStack > 1 then
+            local onStacks = math.min(quantity, stackRoom(itemID, maxStack))
+            room[itemID] = room[itemID] - onStacks
+            quantity = quantity - onStacks
+        end
+        -- Bags only go in ordinary bags, whatever their own family says.
+        local family = itemID and classID ~= CONTAINER_CLASS and GetItemFamily(itemID) or 0
+        local isReagent = itemID and select(17, C_Item.GetItemInfo(itemID)) and true or false
+        for _ = 1, math.ceil(quantity / math.max(maxStack, 1)) do
+            if not takeSlot(family or 0, isReagent) then
+                return false, { family = family or 0, reagent = isReagent }
+            end
+        end
+    end
+    return true
+end
+
+-- The junk Make room destroys: the cheapest in a bag whose freed slot takes
+-- the loot that has no room. Junk in an ordinary bag always does; junk in
+-- the reagent bag only for a crafting reagent, in a herb bag only for herbs.
+local function MakeRoomJunk()
+    local _, missing = LootFits()
+    return ns.FindCheapestJunk(function(bag)
+        if ns.IsOrdinaryBag(bag) then return true end
+        if not missing then return false end
+        if ns.IsReagentBag(bag) then return missing.reagent end
+        local _, family = C_Container.GetContainerNumFreeSlots(bag)
+        return (family or 0) ~= 0 and missing.family ~= 0 and bit.band(family, missing.family) ~= 0
+    end)
+end
+
 -- The most wanted item first, so it gets the free slot; the rest, and any
 -- money, follow if they fit.
 local function LootAll()
@@ -596,7 +616,7 @@ local function LootAll()
 end
 
 local function ShowMakeRoomTooltip(self)
-    local target, protected = ns.FindCheapestJunk()
+    local target, protected = MakeRoomJunk()
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:SetText(L["Make room"], 1, 1, 1)
     if target then
@@ -629,7 +649,7 @@ local function MakeRoomState()
         itemLoot = lootOpen and HasItemLoot() or false,
         fits = not lootOpen or LootFits(),
         full = fullAt ~= nil and ns.GetFreeBagSlots() <= fullAt,
-        junk = ns.FindCheapestJunk() ~= nil,
+        junk = MakeRoomJunk() ~= nil,
     }
 end
 
@@ -676,7 +696,10 @@ function ns.DebugMakeRoom(add)
     add("  last error: %s", lastError or "none")
     for bag = 0, ns.LAST_BAG or 4 do
         local free, family = C_Container.GetContainerNumFreeSlots(bag)
-        if (free or 0) > 0 then add("  bag %d: %d free, family %s", bag, free, tostring(family)) end
+        if (free or 0) > 0 then
+            add("  bag %d: %d free, family %s%s", bag, free, tostring(family),
+                ns.IsReagentBag(bag) and " (reagent bag)" or "")
+        end
     end
     for slot = 1, GetNumLootItems() do
         if GetLootSlotType(slot) == ITEM_LOOT then
@@ -684,10 +707,11 @@ function ns.DebugMakeRoom(add)
             local link = GetLootSlotLink(slot)
             local itemID, _, _, _, _, classID = link and C_Item.GetItemInfoInstant(link)
             local carried = itemID and (C_Item.GetItemCount or GetItemCount)(itemID) or 0
-            add("  loot %d: %s x%s, quest %s, stack %s, family %s, class %s, you carry %d", slot,
+            add("  loot %d: %s x%s, quest %s, stack %s, family %s, class %s, reagent %s, you carry %d", slot,
                 tostring(link), tostring(quantity), tostring(isQuestItem and true or false),
                 tostring(itemID and select(8, C_Item.GetItemInfo(itemID))),
-                tostring(itemID and GetItemFamily(itemID)), tostring(classID), carried)
+                tostring(itemID and GetItemFamily(itemID)), tostring(classID),
+                tostring(itemID and select(17, C_Item.GetItemInfo(itemID)) and true or false), carried)
         end
     end
 end
@@ -734,8 +758,10 @@ local function CreateMakeRoom()
     makeRoom:SetScript("OnMouseDown", function() icon:SetPoint("LEFT", makeRoom, "CENTER", -width / 2 + 1, -1) end)
     makeRoom:SetScript("OnMouseUp", function() icon:SetPoint("LEFT", makeRoom, "CENTER", -width / 2, 0) end)
     makeRoom:SetScript("OnClick", function()
-        lootAfterDestroy = true
-        ns.DestroyCheapestJunk()
+        local target = MakeRoomJunk()
+        if not target then return end
+        lootAfterDestroy = target.bag
+        ns.DestroyCheapestJunk(target)
     end)
     makeRoom:Hide()
 end
@@ -761,8 +787,13 @@ lootEvents:SetScript("OnEvent", function(_, event, _, message)
         fullAt = math.max(fullAt or 0, ns.GetFreeBagSlots())
     end
     if not makeRoom then CreateMakeRoom() end
-    if event == "BAG_UPDATE_DELAYED" and lootAfterDestroy and ns.GetFreeBagSlots() > 0 then
-        lootAfterDestroy = false
+    -- Once the junk's bag has a free slot. fullAt starts over: a slot freed
+    -- in the reagent bag leaves your free bag slots as they were, so the
+    -- old one would keep the button up; the game says again if loot still
+    -- doesn't fit.
+    if event == "BAG_UPDATE_DELAYED" and lootAfterDestroy
+        and (C_Container.GetContainerNumFreeSlots(lootAfterDestroy) or 0) > 0 then
+        lootAfterDestroy, fullAt = false, nil
         LootAll()
     end
     -- The loot window shows, and auto loot takes what fits, just after the

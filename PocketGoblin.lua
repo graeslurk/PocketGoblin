@@ -2585,12 +2585,27 @@ end
 -- Bag space
 ------------------------------------------------------------------------
 
--- Free slots in bags that hold any item (not profession bags).
+-- The reagent bag in the fifth bag slot: it takes only crafting reagents,
+-- though like an ordinary bag it has no bag family. A quiver or soul bag
+-- there has its family, like in any other slot.
+function ns.IsReagentBag(bag)
+    if not (Enum.BagIndex and Enum.BagIndex.ReagentBag) or bag ~= Enum.BagIndex.ReagentBag then return false end
+    local _, family = C_Container.GetContainerNumFreeSlots(bag)
+    return family == 0
+end
+
+-- Whether a bag takes any item: not a profession bag, quiver or soul bag,
+-- and not the reagent bag.
+function ns.IsOrdinaryBag(bag)
+    local _, family = C_Container.GetContainerNumFreeSlots(bag)
+    return family == 0 and not ns.IsReagentBag(bag)
+end
+
+-- Free slots in bags that hold any item.
 function ns.GetFreeBagSlots()
     local free = 0
     for bag = 0, LAST_BAG do
-        local slots, family = C_Container.GetContainerNumFreeSlots(bag)
-        if family == 0 then free = free + slots end
+        if ns.IsOrdinaryBag(bag) then free = free + (C_Container.GetContainerNumFreeSlots(bag) or 0) end
     end
     return free
 end
@@ -2659,11 +2674,15 @@ end
 
 -- The junk slot with the lowest total value (vendor price x stack size).
 -- Also returns how many junk slots were skipped by the value limit, and how
--- many can be destroyed (including the cheapest).
-function ns.FindCheapestJunk()
+-- many can be destroyed (including the cheapest). Only junk in bags
+-- where takesBag(bag) is true, by default ordinary bags: destroying it is
+-- for room, and a slot freed in the reagent bag or a herb bag takes only
+-- reagents or herbs.
+function ns.FindCheapestJunk(takesBag)
+    takesBag = takesBag or ns.IsOrdinaryBag
     local best, protected, destroyable = nil, 0, 0
     for bag = 0, LAST_BAG do
-        for slot = 1, C_Container.GetContainerNumSlots(bag) do
+        for slot = 1, takesBag(bag) and C_Container.GetContainerNumSlots(bag) or 0 do
             local info = C_Container.GetContainerItemInfo(bag, slot)
             local reason = info and info.itemID and not info.isLocked and JunkReason(info, bag, slot)
             if reason and not AsksFirst(info, reason) then
@@ -2713,13 +2732,14 @@ function ns.DestroyItem(target)
         target.value > 0 and GetMoneyString(target.value, true) or "nothing"))
 end
 
--- The destroy button's click: asks first unless that's turned off.
-function ns.DestroyCheapestJunk()
+-- The destroy button's click: asks first unless that's turned off. target:
+-- the junk to destroy (from FindCheapestJunk), the cheapest one without.
+function ns.DestroyCheapestJunk(target)
     if CursorHasItem() then
         Print(L["Put down the item on your cursor first."])
         return
     end
-    local target = ns.FindCheapestJunk()
+    target = target or ns.FindCheapestJunk()
     if not target then return end
     if db.destroyConfirm then
         ns.ShowDestroyConfirm(target)

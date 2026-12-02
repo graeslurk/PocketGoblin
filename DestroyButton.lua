@@ -494,7 +494,8 @@ end
 
 -- The item loot, most wanted first: quest items (needed whatever they're
 -- worth), then by value: the higher of vendor and auction house price, or
--- for grey items, which always sell, the vendor price.
+-- for grey items, which always sell, the vendor price. auction: the addon
+-- the auction price came from, when that's the higher one.
 -- { { slot =, link =, quantity =, value =, auction =, quest = }, ... }
 local function LootByValue()
     local items = {}
@@ -506,8 +507,10 @@ local function LootByValue()
             local value, fromAuction = 0, false
             if itemID then
                 local vendor = select(11, C_Item.GetItemInfo(itemID)) or 0
-                local auction = quality ~= POOR and ns.AuctionPrice(itemID) or 0
-                fromAuction = auction > vendor
+                local auction, source
+                if quality ~= POOR then auction, source = ns.AuctionPrice(itemID) end
+                auction = auction or 0
+                fromAuction = auction > vendor and source
                 value = math.max(vendor, auction) * (quantity or 1)
             end
             items[#items + 1] = { slot = slot, link = link, quantity = quantity or 1, value = value,
@@ -628,7 +631,8 @@ local function ShowMakeRoomTooltip(self)
             GameTooltip:AddLine(L["Then loots the most valuable first:"], 0.8, 0.8, 0.8, true)
             GameTooltip:AddDoubleLine(best.link .. (best.quantity > 1 and ("  x" .. best.quantity) or ""),
                 best.quest and L["quest item"] or (best.value > 0 and (GetMoneyString(best.value, true)
-                    .. (best.auction and ("  |cff8a8b93" .. L["(auction)"] .. "|r") or "")) or L["no value"]),
+                    .. (best.auction and ("  |cff8a8b93" .. L["(auction, %s)"]:format(best.auction) .. "|r") or ""))
+                    or L["no value"]),
                 1, 1, 1, 1, 1, 1)
         end
     elseif protected > 0 then

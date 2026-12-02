@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.15.2
+
+Changed:
+- **Make room's tooltip names the price's addon**: when the loot's price comes from the auction house, it says which addon it came from, like *(auction, TradeSkillMaster)*
+
+Fixed:
+- **Make room with a reagent bag**: it could destroy junk in your reagent bag, which frees a slot only crafting reagents can use, and the loot still didn't fit. It now destroys junk in a bag that takes the loot: your ordinary bags, or the reagent bag when the loot is a crafting reagent (a herb bag for herbs, and so on)
+- **Free bag slots no longer count the reagent bag**, so the low bag space warning and the trash can by your bags go by the slots that take any item. The trash can only destroys junk in those bags
+- **Sort bags leaves the reagent bag alone**, instead of trying to move gear into it
+
 ## 1.15.1
 
 Fixed:

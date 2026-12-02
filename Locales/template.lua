@@ -28,7 +28,7 @@ ns.AddTranslations("xxXX", {
     ["  |cff8a8b93paid by the guild|r"] = "",
     [" within your value limit"] = "",
     ["...and %d more"] = "",
-    ["(auction)"] = "",
+    ["(auction, %s)"] = "",
     ["%d containers to open. Each click opens the next one."] = "",
     ["%d free slots. I'm getting squished in here!"] = "",
     ["%d items for %s! I've seen worse deals. Mostly my own."] = "",

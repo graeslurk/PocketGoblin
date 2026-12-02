@@ -41,13 +41,12 @@ local sorter -- the running sort, or nil
 -- Bag contents
 ------------------------------------------------------------------------
 
--- Every slot in the bags that take any item (not profession bags), in
--- order: backpack first.
+-- Every slot in the bags that take any item (not profession bags or the
+-- reagent bag), in order: backpack first.
 local function SortableSlots()
     local slots = {}
     for bag = 0, LAST_BAG do
-        local _, family = C_Container.GetContainerNumFreeSlots(bag)
-        if family == 0 then
+        if ns.IsOrdinaryBag(bag) then
             for slot = 1, C_Container.GetContainerNumSlots(bag) do
                 slots[#slots + 1] = { bag = bag, slot = slot }
             end

@@ -33,6 +33,7 @@ a coin with a question mark. Epics always ask.
 - Anything on your **keep list**
 - Items whose name contains words you choose, item types you pick, or (without Auctionator or TradeSkillMaster) items worth more than a limit. Grey items still sell
 - Weapons and armor that quests ask for
+- **Profession tools**, like a Blacksmith Hammer, Skinning Knife, enchanting rod or Philosopher's Stone, and class tools like Thieves' Tools and shaman totems
 - **Upgrades**: gear better than what you wear in its slot, or that would fill an empty one. With **Pawn** installed, Pawn decides
 - **Gear you swap to**: green or better gear you've put on more than once in the last 30 days, like a resistance set or a swap weapon. Levelling gear you wore once and replaced still sells
 - **Items to disenchant**: green and better weapons and armor worth more disenchanted than sold (by Auctionator's or TradeSkillMaster's prices for the materials). Characters without Enchanting keep the ones that aren't soulbound, to mail to your enchanter

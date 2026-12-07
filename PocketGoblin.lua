@@ -22,16 +22,35 @@ local FISHING_POLE = Enum.ItemWeaponSubclass and Enum.ItemWeaponSubclass.Fishing
 local THROWN = Enum.ItemWeaponSubclass and Enum.ItemWeaponSubclass.Thrown or 16
 local REAGENT = Enum.ItemClass and Enum.ItemClass.Reagent or 5
 local RECIPE = Enum.ItemClass and Enum.ItemClass.Recipe or 9
--- Profession and class tools no rule sells. Some count as weapons in Classic
--- (Mining Pick, Blacksmith Hammer, Skinning Knife, Arclight Spanner); the rest
--- are cheap white items (Thieves' Tools, Flint and Tinder, enchanting rods,
--- Gyromatic Micro-Adjustor).
+-- Profession and class tools no rule sells. Some are weapons (Mining Pick,
+-- Blacksmith Hammer, Skinning Knife, Arclight Spanner, and better ones like
+-- Pip's Skinner), some can't be worn but count as armor (Philosopher's
+-- Stone), the rest are cheap white items (Thieves' Tools, Flint and Tinder,
+-- enchanting rods, shaman totems).
 local NEVER_SELL_TOOLS = {
-    [2901] = true, [5956] = true, [7005] = true, [6219] = true,
-    [5060] = true, [4471] = true, [6218] = true, [6339] = true, [11130] = true, [11145] = true,
-    [16207] = true, [10498] = true,
+    -- Mining: Mining Pick, Rock Chipper, Vindael's Spectral Pickaxe
+    [2901] = true, [6206] = true, [259229] = true,
+    -- Blacksmithing: Blacksmith Hammer, Twilight Forgehammer, Mithril and
+    -- Arcanite Blacksmith Hammer
+    [5956] = true, [281665] = true, [285280] = true, [285281] = true,
+    -- Skinning: Skinning Knife, Pip's Skinner, Keen Skinning Knife, Yeti Skinner
+    [7005] = true, [12709] = true, [269716] = true, [287069] = true,
+    -- Engineering: Arclight Spanner, Combat Tuning Wrench, Gyromatic
+    -- Micro-Adjustor, Gnomish Army Knife
+    [6219] = true, [282550] = true, [10498] = true, [260811] = true,
+    -- Enchanting: Runed Copper, Silver, Golden, Truesilver and Arcanite Rod
+    [6218] = true, [6339] = true, [11130] = true, [11145] = true, [16207] = true,
+    -- Alchemy: Philosopher's Stone, Alchemist's Stone
+    [9149] = true, [13503] = true,
+    -- Leatherworking: Salt Shaker. Cooking: Flint and Tinder
+    [15846] = true, [4471] = true,
+    -- Rogues: Thieves' Tools. Shamans: Earth, Fire, Water and Air Totem
+    [5060] = true, [5175] = true, [5176] = true, [5177] = true, [5178] = true,
 }
-local COSMETIC_SLOTS = { INVTYPE_BODY = true, INVTYPE_TABARD = true }
+-- Equip slots that don't count as gear for the rules: shirts and tabards,
+-- and the slot the game gives items of the armor or weapon class that can't
+-- be worn, like Philosopher's Stone.
+local NOT_GEAR_SLOTS = { INVTYPE_BODY = true, INVTYPE_TABARD = true, INVTYPE_NON_EQUIP_IGNORE = true }
 
 -- Armor types by item subclass ID (MISC: rings, necks, trinkets).
 local MISC, CLOTH, LEATHER, MAIL, PLATE = 0, 1, 2, 3, 4
@@ -301,7 +320,7 @@ local function CanDisenchant(itemID, link, bound)
     if bound and not knows then return false end
     local _, _, _, equipLoc, _, classID, subClassID = C_Item.GetItemInfoInstant(itemID)
     if classID ~= WEAPON and classID ~= ARMOR then return false end
-    if not equipLoc or equipLoc == "" or COSMETIC_SLOTS[equipLoc] then return false end
+    if not equipLoc or equipLoc == "" or NOT_GEAR_SLOTS[equipLoc] then return false end
     if classID == WEAPON and subClassID == FISHING_POLE then return false end
     local quality = C_Item.GetItemQualityByID and C_Item.GetItemQualityByID(itemID)
         or select(3, C_Item.GetItemInfo(itemID))
@@ -487,7 +506,7 @@ end
 local function IsWhiteGear(itemID)
     if NEVER_SELL_TOOLS[itemID] then return false end
     local _, _, _, equipLoc, _, classID, subClassID = C_Item.GetItemInfoInstant(itemID)
-    if not equipLoc or equipLoc == "" or COSMETIC_SLOTS[equipLoc] then return false end
+    if not equipLoc or equipLoc == "" or NOT_GEAR_SLOTS[equipLoc] then return false end
     if classID == WEAPON then
         return subClassID ~= FISHING_POLE and subClassID ~= THROWN
     end
@@ -901,7 +920,7 @@ local function RuleReason(info, bag, slot)
 
     local _, _, _, equipLoc, _, classID, subClassID = C_Item.GetItemInfoInstant(itemID)
     local isGear = (classID == WEAPON or classID == ARMOR) and equipLoc ~= nil and equipLoc ~= ""
-        and not COSMETIC_SLOTS[equipLoc]
+        and not NOT_GEAR_SLOTS[equipLoc]
 
     -- White gear from the level you choose; below it, only what your class
     -- can never use (plate on a mage), since you might still wear the rest.

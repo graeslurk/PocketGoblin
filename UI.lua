@@ -970,7 +970,8 @@ local function ItemEntry(itemID, fallbackName)
         sellPrice = sellPrice,
         classID = classID,
         subClassID = subClassID,
-        equipLoc = equipLoc ~= "" and equipLoc or nil,
+        -- Not the slot of items that can't be worn (INVTYPE_NON_EQUIP_IGNORE).
+        equipLoc = equipLoc ~= "" and equipLoc ~= "INVTYPE_NON_EQUIP_IGNORE" and equipLoc or nil,
     }
 end
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.15.3
+
+Fixed:
+- **Profession tools are never junk**: Philosopher's Stone could be sold as white armor, and some newer tools weren't known. No rule sells or destroys a profession tool now: mining picks, blacksmith hammers, skinning knives, engineering tools, enchanting rods, the alchemist's stones, Salt Shaker and Flint and Tinder, plus Thieves' Tools and shaman totems
+- **Items that can't be worn no longer count as gear**, even when the game files them as armor or weapons
+
 ## 1.15.2
 
 Changed:

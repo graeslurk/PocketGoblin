@@ -3391,6 +3391,13 @@ end
 -- Other addons that sell junk
 ------------------------------------------------------------------------
 
+-- The live profile of an addon that keeps its settings in AceDB, by its saved variable.
+local function AceProfile(saved)
+    for db in pairs(LibStub("AceDB-3.0").db_registry) do
+        if db.sv == saved then return db.profile end
+    end
+end
+
 -- With two addons selling at the same vendor, the other one can sell what's on
 -- the keep list, and its sales are missing from the history (some don't even
 -- reach the buyback tab). For addons with a switch for it, on() reads that
@@ -3421,12 +3428,84 @@ local OTHER_SELLERS = {
     { addon = "CheapUpgrades", name = "Cheap Upgrades", option = "Sell grey items automatically", on = function()
         return CheapUpgrades.db.autoJunk
     end },
+    { addon = "OneForAll", name = "OneForAll", option = "Sell junk", on = function()
+        return OneForAllDB.qol.sellJunk -- unset until it's turned on
+    end },
     { addon = "ElvUI", name = "ElvUI", on = function() return ElvUI[1].db.general.vendorGrays end },
-    { addon = "Scrap", name = "Scrap" },
-    { addon = "Dejunk", name = "Dejunk" },
+    { addon = "ForeverForge", name = "ForeverForge", option = "Sell junk", on = function()
+        return ForeverForge.Config:GetStore("core"):Get("auto.sellJunk", true)
+    end },
+    { addon = "MelloUI", name = "MelloUI", option = "Auto Sell Junk", on = function()
+        return MelloUI:IsModuleEnabled("Vendor") and MelloUI:GetModuleDB("Vendor").autoSell
+    end },
+    { addon = "ForeverPlusPlus", name = "ForeverPlusPlus", option = "Auto Sell Junk", on = function()
+        local profile = ForeverPlusPlusCharDB.profile -- nil on the Default profile
+        local root = profile and ForeverPlusPlusDB.profiles[profile] or ForeverPlusPlusDB
+        local vendors = root.settings.Vendors -- only what the player changed; selling starts off
+        return vendors and vendors.enabled ~= false and vendors.sellJunk
+    end },
+    { addon = "XE", name = "XE QoL", option = "Sell greys at vendors", on = function()
+        return XEDB.modules.BagRules ~= false and XEDB.mod.Bags.autoSellJunk
+    end },
+    { addon = "WoWBoxer", name = "WoWBoxer", option = "Sell junk", on = function()
+        local auto = WoWBoxerDB.settings.auto
+        return auto and auto.sell
+    end },
+    { addon = "OpenXP", name = "OpenXP", option = "Sell junk", on = function()
+        return OpenXPDB.settings.autoSellJunk ~= false -- on unless turned off
+    end },
+    { addon = "QoL", name = "Quality of Life", option = "Sell junk automatically", on = function()
+        local options = QoLDB.options
+        return not options or options.sellJunk ~= false -- on unless turned off
+    end },
+    { addon = "SpartanUI", name = "SpartanUI", option = "Auto sell", on = function()
+        local settings = SUI:GetModule("AutoSell").CurrentSettings
+        return SUI:IsModuleEnabled("AutoSell")
+            and (settings.Gray or settings.White or settings.Green or settings.Blue or settings.Purple)
+    end },
+    { addon = "GW2_UI", name = "GW2 UI", option = "Sell Junk Automatically", on = function()
+        return GW2_ADDON.settings.bags.vendorGrays
+    end },
+    { addon = "ConsolePort", name = "ConsolePort", option = "Auto-Sell Junk", on = function()
+        return ConsolePort:GetData()("autoSellJunk")
+    end },
+    { addon = "MagicEraser", name = "Magic Eraser", option = "Enable Auto-Vend", on = function()
+        return AceProfile(MagicEraserDB).autoVendEnabled
+    end },
+    { addon = "AutoSellGrey", name = "AutoSellGrey", option = "Enable Auto Sell Grey Items", on = function()
+        return AutoSellGreySettings.enabled
+    end },
+    { addon = "ForeverJunk", name = "Forever Simple Junk", option = "Sell junk", on = function()
+        local character = ForeverJunkCharacter
+        return (character.ownOptions and character.options or ForeverJunkGlobal.options).autoSell
+    end },
+    { addon = "AutoForever", name = "Auto Forever", option = "Auto Sell Junk", on = function()
+        return AutoForeverDB.sellJunk
+    end },
+    { addon = "JunkSellerForever", name = "Junk Seller Forever", option = "Automatically Sell Junk", on = function()
+        return JunkSellerForeverDB.autoSell
+    end },
+    { addon = "KedgesJunkSeller", name = "Junk Seller: Auto-Sell Greys",
+        option = "Sell junk automatically when you open a merchant", on = function()
+        return KedgesJunkSellerDB.auto
+    end },
+    { addon = "AutoSellJunkAndRepairForever", name = "Auto Sell Junk and Repair Forever",
+        option = "Automatically sell poor-quality items", on = function()
+        return AutoSellJunkDB.autoSell
+    end },
+    { addon = "Scrap", name = "Scrap", option = "Automatically Sell", on = function()
+        return Scrap_Sets.sell
+    end },
+    { addon = "Dejunk", name = "Dejunk", option = "Auto Sell", on = function()
+        local profiles = __DEJUNK_ADDON_V3_SAVED_VARIABLES__.profiles
+        local id = profiles.characterMap[GetUnitName("player")] or "DEFAULT_PROFILE"
+        return profiles.profileMap[id].settings.autoSell
+    end },
     { addon = "Peddler", name = "Peddler" },
     { addon = "AutoVendor", name = "AutoVendor" },
-    { addon = "Vendor", name = "Vendor" },
+    { addon = "Vendor", name = "Vendor", option = "Auto-Sell", on = function()
+        return Vendor_Profiles[Vendor_ActiveProfile].autosell
+    end },
     { addon = "SellJunk", name = "SellJunk" },
 }
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.15.4
+
+Changed:
+- **Warns about 18 more addons that sell junk**: OneForAll, ForeverForge, MelloUI, ForeverPlusPlus, XE QoL, WoWBoxer, OpenXP, Quality of Life, SpartanUI, GW2 UI, ConsolePort, Magic Eraser, AutoSellGrey, Forever Simple Junk, Auto Forever, Junk Seller Forever, Junk Seller: Auto-Sell Greys, and Auto Sell Junk and Repair Forever. Each only when its own auto-sell is on, and the warning names the option to turn off
+
+Fixed:
+- **No more warning about Scrap, Dejunk or Vendor when they don't sell**: having one of them installed was enough for the warning. Now its auto-sell has to be on
+
 ## 1.15.3
 
 Fixed:

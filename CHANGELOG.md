@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.15.5
+
+Changed:
+- **Conjured food and water count for mages** when selling outgrown food and drink: a mage carrying enough conjured water of the current tier no longer needs a stack of bought or looted water too before lower-level water is sold. Conjured items themselves are still never sold, and other classes work as before
+
 ## 1.15.4
 
 Changed:

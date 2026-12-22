@@ -370,7 +370,7 @@ ns.AddTranslations("xxXX", {
     ["Loading item "] = "",
     ["Lock on kept items"] = "",
     ["Looks good"] = "",
-    ["Lower-level food or drink once you carry a better kind you can use. Buff food and conjured items don't count."] = "",
+    ["Lower-level food or drink once you carry a better kind you can use. Buff food doesn't count, and conjured items only count for mages."] = "",
     ["Make room"] = "",
     ["Make room shows on the loot window whenever your loot doesn't all fit, not only with full bags."] = "",
     ["Make room when looting"] = "",

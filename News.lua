@@ -13,6 +13,14 @@ local L = ns.L
 -- a dot.
 ns.WHATS_NEW = {
     {
+        version = "1.16.0",
+        chat = L["soulbound recipes for a profession you don't have can be sold"],
+        points = {
+            { text = L["Sell recipes you know or can't use also sells soulbound recipes for a profession you don't have. Cooking, first aid and fishing recipes are kept, since anyone can learn those."],
+                page = "rules", setting = "sellKnownRecipes" },
+        },
+    },
+    {
         version = "1.15.0",
         chat = L["ask about gear that isn't an upgrade, and outgrown gear on its own setting"],
         points = {

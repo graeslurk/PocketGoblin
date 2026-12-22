@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.16.0
+
+New:
+- **Sell recipes you can't use**: the recipes setting, now *Sell recipes you know or can't use*, also sells soulbound recipes for a primary profession you don't have, like a soulbound Tailoring pattern on an alchemist. Recipes you can trade are still kept, and so are recipes for a profession you have but aren't skilled enough for yet. Cooking, First Aid and Fishing recipes are never sold this way, since anyone can learn those
+
 ## 1.15.5
 
 Changed:

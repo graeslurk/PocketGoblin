@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.17.0
+
+New:
+- **Warriors and rogues sell drinks**: *Sell outgrown food and drink* now also sells every drink on a warrior or rogue, since they don't use mana, like Enchanted Water on a warrior. Food, food-and-drink combos and buff food are kept as before, conjured water is still never sold, and anything on your keep list stays
+
 ## 1.16.0
 
 New:

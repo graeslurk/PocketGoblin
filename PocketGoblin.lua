@@ -136,7 +136,7 @@ local defaults = {
     outgrownLevels = 15,   -- ...by at least this many levels
     sellLighterArmor = false, -- sell soulbound cloth, leather or mail lighter than the heaviest armor you wear
     askNotUpgrade = false, -- sell soulbound gear that isn't an upgrade, always after asking
-    sellKnownRecipes = false, -- sell soulbound recipes this character already knows
+    sellKnownRecipes = false, -- sell soulbound recipes this character already knows, or for a profession it doesn't have
     merchantPanel = true,  -- sell and buyback panel next to the vendor window
     autoRepair = true,     -- repair at vendors that can
     repairGuild = false,   -- use guild bank funds first
@@ -537,254 +537,331 @@ local function HeaviestArmor()
     end
 end
 
--- Which equipment slots an item goes in; two for rings, trinkets and
--- one-handed weapons.
-local SLOTS_FOR = {
-    INVTYPE_HEAD = { 1 }, INVTYPE_NECK = { 2 }, INVTYPE_SHOULDER = { 3 }, INVTYPE_CHEST = { 5 },
-    INVTYPE_ROBE = { 5 }, INVTYPE_WAIST = { 6 }, INVTYPE_LEGS = { 7 }, INVTYPE_FEET = { 8 },
-    INVTYPE_WRIST = { 9 }, INVTYPE_HAND = { 10 }, INVTYPE_FINGER = { 11, 12 }, INVTYPE_TRINKET = { 13, 14 },
-    INVTYPE_CLOAK = { 15 }, INVTYPE_WEAPON = { 16, 17 }, INVTYPE_2HWEAPON = { 16 },
-    INVTYPE_WEAPONMAINHAND = { 16 }, INVTYPE_WEAPONOFFHAND = { 17 }, INVTYPE_SHIELD = { 17 },
-    INVTYPE_HOLDABLE = { 17 }, INVTYPE_RANGED = { 18 }, INVTYPE_RANGEDRIGHT = { 18 },
-    INVTYPE_THROWN = { 18 }, INVTYPE_RELIC = { 18 },
-}
+-- Sections that need only a few of their functions elsewhere sit in a
+-- do ... end block, with those few declared just before it. Their helpers
+-- then don't count toward Lua's limit of 200 locals in this file's main
+-- chunk, which it came close to.
+local PawnShowsBagArrows, ShowsUpgradeArrow
+do
+    -- Which equipment slots an item goes in; two for rings, trinkets and
+    -- one-handed weapons.
+    local SLOTS_FOR = {
+        INVTYPE_HEAD = { 1 }, INVTYPE_NECK = { 2 }, INVTYPE_SHOULDER = { 3 }, INVTYPE_CHEST = { 5 },
+        INVTYPE_ROBE = { 5 }, INVTYPE_WAIST = { 6 }, INVTYPE_LEGS = { 7 }, INVTYPE_FEET = { 8 },
+        INVTYPE_WRIST = { 9 }, INVTYPE_HAND = { 10 }, INVTYPE_FINGER = { 11, 12 }, INVTYPE_TRINKET = { 13, 14 },
+        INVTYPE_CLOAK = { 15 }, INVTYPE_WEAPON = { 16, 17 }, INVTYPE_2HWEAPON = { 16 },
+        INVTYPE_WEAPONMAINHAND = { 16 }, INVTYPE_WEAPONOFFHAND = { 17 }, INVTYPE_SHIELD = { 17 },
+        INVTYPE_HOLDABLE = { 17 }, INVTYPE_RANGED = { 18 }, INVTYPE_RANGEDRIGHT = { 18 },
+        INVTYPE_THROWN = { 18 }, INVTYPE_RELIC = { 18 },
+    }
 
-local function ItemLevel(item)
-    local level = C_Item.GetDetailedItemLevelInfo and C_Item.GetDetailedItemLevelInfo(item)
-    return level or select(4, C_Item.GetItemInfo(item))
-end
-
--- The item level in an equipment slot; 0 when it's empty. A two-handed
--- weapon fills the off-hand too.
-local function EquippedLevel(slot)
-    local link = GetInventoryItemLink("player", slot)
-    if not link and slot == 17 then
-        local mainHand = GetInventoryItemLink("player", 16)
-        if mainHand and select(9, C_Item.GetItemInfo(mainHand)) == "INVTYPE_2HWEAPON" then link = mainHand end
+    local function ItemLevel(item)
+        local level = C_Item.GetDetailedItemLevelInfo and C_Item.GetDetailedItemLevelInfo(item)
+        return level or select(4, C_Item.GetItemInfo(item))
     end
-    return link and ItemLevel(link) or 0
-end
 
--- Pawn can only answer once it has set itself up at login (asking earlier
--- makes it complain), and it keeps that to itself, so watch its setup
--- function. Pawn loads first (OptionalDeps in the TOC), so the hook is in
--- place before login.
-local pawnReady = false
-if type(PawnInitialize) == "function" then
-    hooksecurefunc("PawnInitialize", function()
-        pawnReady = true
-        if ns.ForgetUpgradeArrows then ns.ForgetUpgradeArrows() end
-        if db then ns.OnRulesChanged() end -- upgrades may keep different items now
-    end)
-end
-
-local function PawnReady()
-    return pawnReady and PawnShouldItemLinkHaveUpgradeArrowUnbudgeted ~= nil
-end
-
--- Pawn's answer to "is this an upgrade?", by the scales you use in Pawn; nil
--- when Pawn isn't ready or can't tell yet. Pawn rations its answers to keep
--- the frame rate up and says "not sure yet" past the ration; budgeted takes
--- that (fine for the arrows, which ask again), the keep rule asks for a
--- definite answer, since it decides what's sold.
-local function PawnUpgrade(link, checkLevel, budgeted)
-    if not PawnReady() then return nil end
-    local ask = budgeted and PawnShouldItemLinkHaveUpgradeArrow or PawnShouldItemLinkHaveUpgradeArrowUnbudgeted
-    local ok, upgrade = pcall(ask, link, checkLevel)
-    if not ok or upgrade == nil then return nil end
-    return upgrade and true or false
-end
-
--- Where upgrade answers come from, for the settings and debug info.
-function ns.UpgradeSource()
-    return PawnReady() and "Pawn" or "item level"
-end
-
--- True if Pawn's own upgrade arrows are on in the default bags.
-local function PawnShowsBagArrows()
-    return PawnCommon ~= nil and PawnCommon.ShowBagUpgradeAdvisor == true
-end
-
--- Pawn's answers for the arrows, by item link: Pawn rations its answers,
--- so asking again on every bag update made arrows blink. When Pawn says its
--- answers changed (new scales, new gear) or your gear or level changes, they
--- go out of date: each is asked again, and shown as it was until the new
--- answer comes, so arrows don't flash off in between.
-local arrowAnswers = {} -- [link] = { upgrade = Pawn's answer, round = arrowRound when asked }
-local arrowRound = 1
-function ns.ForgetUpgradeArrows()
-    arrowRound = arrowRound + 1
-end
-if type(PawnResetBags) == "function" then
-    hooksecurefunc("PawnResetBags", function()
-        ns.ForgetUpgradeArrows()
-        if db then
-            ns.RefreshOverlays()
-            if ns.RefreshEllesmere then ns.RefreshEllesmere() end
+    -- The item level in an equipment slot; 0 when it's empty. A two-handed
+    -- weapon fills the off-hand too.
+    local function EquippedLevel(slot)
+        local link = GetInventoryItemLink("player", slot)
+        if not link and slot == 17 then
+            local mainHand = GetInventoryItemLink("player", 16)
+            if mainHand and select(9, C_Item.GetItemInfo(mainHand)) == "INVTYPE_2HWEAPON" then link = mainHand end
         end
-    end)
-end
-
--- True if the item gets the upgrade arrow: only when Pawn says it's an
--- upgrade you can wear now. Item level alone would put arrows on gear with
--- the wrong stats (an intellect item on a rogue), so without Pawn there are
--- none. When Pawn can't tell yet, the bags are checked again a moment later.
-local arrowRetry = false
-local function ShowsUpgradeArrow(link)
-    if not (link and db.upgradeIcon) then return false end
-    local known = arrowAnswers[link]
-    if known and known.round == arrowRound then return known.upgrade end
-    local upgrade = PawnUpgrade(link, true, true)
-    if upgrade ~= nil then
-        arrowAnswers[link] = { upgrade = upgrade, round = arrowRound }
-        return upgrade
+        return link and ItemLevel(link) or 0
     end
-    if PawnReady() and not arrowRetry then
-        arrowRetry = true
-        C_Timer.After(0.25, function()
-            arrowRetry = false
-            ns.RefreshOverlays()
-            if ns.RefreshEllesmere then ns.RefreshEllesmere() end
+
+    -- Pawn can only answer once it has set itself up at login (asking earlier
+    -- makes it complain), and it keeps that to itself, so watch its setup
+    -- function. Pawn loads first (OptionalDeps in the TOC), so the hook is in
+    -- place before login.
+    local pawnReady = false
+    if type(PawnInitialize) == "function" then
+        hooksecurefunc("PawnInitialize", function()
+            pawnReady = true
+            if ns.ForgetUpgradeArrows then ns.ForgetUpgradeArrows() end
+            if db then ns.OnRulesChanged() end -- upgrades may keep different items now
         end)
     end
-    return known ~= nil and known.upgrade -- the old answer until the new one comes
-end
 
--- True for gear that's better than what you wear, also gear you'll grow
--- into. With Pawn installed, Pawn decides, for grey gear too (so a grey item
--- Pawn shows as an upgrade isn't sold). Otherwise a higher item level than
--- the weaker of its slots, or filling an empty one; never grey items, gear
--- your class can't use, or armor lighter than yours. link is the exact item
--- when known (random stats like "of the Bear" differ per copy).
-function IsUpgrade(itemID, link)
-    local _, _, quality, _, _, _, _, _, equipLoc = C_Item.GetItemInfo(link or itemID)
-    local slots = SLOTS_FOR[equipLoc or ""]
-    if not slots or not quality then return false end
-    local pawn = PawnUpgrade(link or ("item:" .. itemID), false)
-    if pawn ~= nil then return pawn end
-    if quality == POOR then return false end
-    local _, _, _, _, _, classID, subClassID = C_Item.GetItemInfoInstant(itemID)
-    if not CanClassUse(classID, subClassID) then return false end
-    if classID == ARMOR and subClassID >= CLOTH and subClassID <= PLATE and equipLoc ~= "INVTYPE_CLOAK" then
-        local heaviest = HeaviestArmor()
-        if heaviest and subClassID < heaviest then return false end
+    local function PawnReady()
+        return pawnReady and PawnShouldItemLinkHaveUpgradeArrowUnbudgeted ~= nil
     end
-    local level = ItemLevel(link or itemID)
-    if not level then return false end
-    local weakest
-    for _, slot in ipairs(slots) do
-        local equipped = EquippedLevel(slot)
-        if not weakest or equipped < weakest then weakest = equipped end
+
+    -- Pawn's answer to "is this an upgrade?", by the scales you use in Pawn; nil
+    -- when Pawn isn't ready or can't tell yet. Pawn rations its answers to keep
+    -- the frame rate up and says "not sure yet" past the ration; budgeted takes
+    -- that (fine for the arrows, which ask again), the keep rule asks for a
+    -- definite answer, since it decides what's sold.
+    local function PawnUpgrade(link, checkLevel, budgeted)
+        if not PawnReady() then return nil end
+        local ask = budgeted and PawnShouldItemLinkHaveUpgradeArrow or PawnShouldItemLinkHaveUpgradeArrowUnbudgeted
+        local ok, upgrade = pcall(ask, link, checkLevel)
+        if not ok or upgrade == nil then return nil end
+        return upgrade and true or false
     end
-    return level > weakest
+
+    -- Where upgrade answers come from, for the settings and debug info.
+    function ns.UpgradeSource()
+        return PawnReady() and "Pawn" or "item level"
+    end
+
+    -- True if Pawn's own upgrade arrows are on in the default bags.
+    function PawnShowsBagArrows()
+        return PawnCommon ~= nil and PawnCommon.ShowBagUpgradeAdvisor == true
+    end
+
+    -- Pawn's answers for the arrows, by item link: Pawn rations its answers,
+    -- so asking again on every bag update made arrows blink. When Pawn says its
+    -- answers changed (new scales, new gear) or your gear or level changes, they
+    -- go out of date: each is asked again, and shown as it was until the new
+    -- answer comes, so arrows don't flash off in between.
+    local arrowAnswers = {} -- [link] = { upgrade = Pawn's answer, round = arrowRound when asked }
+    local arrowRound = 1
+    function ns.ForgetUpgradeArrows()
+        arrowRound = arrowRound + 1
+    end
+    if type(PawnResetBags) == "function" then
+        hooksecurefunc("PawnResetBags", function()
+            ns.ForgetUpgradeArrows()
+            if db then
+                ns.RefreshOverlays()
+                if ns.RefreshEllesmere then ns.RefreshEllesmere() end
+            end
+        end)
+    end
+
+    -- True if the item gets the upgrade arrow: only when Pawn says it's an
+    -- upgrade you can wear now. Item level alone would put arrows on gear with
+    -- the wrong stats (an intellect item on a rogue), so without Pawn there are
+    -- none. When Pawn can't tell yet, the bags are checked again a moment later.
+    local arrowRetry = false
+    function ShowsUpgradeArrow(link)
+        if not (link and db.upgradeIcon) then return false end
+        local known = arrowAnswers[link]
+        if known and known.round == arrowRound then return known.upgrade end
+        local upgrade = PawnUpgrade(link, true, true)
+        if upgrade ~= nil then
+            arrowAnswers[link] = { upgrade = upgrade, round = arrowRound }
+            return upgrade
+        end
+        if PawnReady() and not arrowRetry then
+            arrowRetry = true
+            C_Timer.After(0.25, function()
+                arrowRetry = false
+                ns.RefreshOverlays()
+                if ns.RefreshEllesmere then ns.RefreshEllesmere() end
+            end)
+        end
+        return known ~= nil and known.upgrade -- the old answer until the new one comes
+    end
+
+    -- True for gear that's better than what you wear, also gear you'll grow
+    -- into. With Pawn installed, Pawn decides, for grey gear too (so a grey item
+    -- Pawn shows as an upgrade isn't sold). Otherwise a higher item level than
+    -- the weaker of its slots, or filling an empty one; never grey items, gear
+    -- your class can't use, or armor lighter than yours. link is the exact item
+    -- when known (random stats like "of the Bear" differ per copy).
+    function IsUpgrade(itemID, link)
+        local _, _, quality, _, _, _, _, _, equipLoc = C_Item.GetItemInfo(link or itemID)
+        local slots = SLOTS_FOR[equipLoc or ""]
+        if not slots or not quality then return false end
+        local pawn = PawnUpgrade(link or ("item:" .. itemID), false)
+        if pawn ~= nil then return pawn end
+        if quality == POOR then return false end
+        local _, _, _, _, _, classID, subClassID = C_Item.GetItemInfoInstant(itemID)
+        if not CanClassUse(classID, subClassID) then return false end
+        if classID == ARMOR and subClassID >= CLOTH and subClassID <= PLATE and equipLoc ~= "INVTYPE_CLOAK" then
+            local heaviest = HeaviestArmor()
+            if heaviest and subClassID < heaviest then return false end
+        end
+        local level = ItemLevel(link or itemID)
+        if not level then return false end
+        local weakest
+        for _, slot in ipairs(slots) do
+            local equipped = EquippedLevel(slot)
+            if not weakest or equipped < weakest then weakest = equipped end
+        end
+        return level > weakest
+    end
+
+    -- Whether an item is an upgrade for you: true or false, or nil when there's
+    -- no telling (Pawn has no answer for it, or its item level isn't known yet).
+    function ns.UpgradeVerdict(itemID, link)
+        if PawnReady() then return PawnUpgrade(link or ("item:" .. itemID), false) end
+        if not ItemLevel(link or itemID) then return nil end
+        return IsUpgrade(itemID, link)
+    end
+
+    do
+        -- Auctionator remembers the cheapest listing of its last scan; one
+        -- older than this many days is left out, as prices move on.
+        local AUCTIONATOR_MAX_DAYS = 7
+
+        local function AuctionatorAPI()
+            return Auctionator and Auctionator.API and Auctionator.API.v1
+        end
+
+        local function FromAuctionator(itemID)
+            local api = AuctionatorAPI()
+            if not (api and api.GetAuctionPriceByItemID) then return nil end
+            local ok, price = pcall(api.GetAuctionPriceByItemID, "Pocket Goblin", itemID)
+            if not ok or type(price) ~= "number" then return nil end
+            if api.GetAuctionAgeByItemID then
+                local known, days = pcall(api.GetAuctionAgeByItemID, "Pocket Goblin", itemID)
+                if known and type(days) == "number" and days > AUCTIONATOR_MAX_DAYS then return nil end
+            end
+            return price
+        end
+
+        -- TSM's market value: its average of recent prices.
+        local function FromTSM(itemID)
+            if not (TSM_API and TSM_API.GetCustomPriceValue) then return nil end
+            local ok, price = pcall(TSM_API.GetCustomPriceValue, "dbmarket", "i:" .. itemID)
+            if ok and type(price) == "number" then return price end
+        end
+
+        -- The auction house price of an item, in copper, and the addon it came
+        -- from ("Auctionator" or "TradeSkillMaster"): the one chosen first under
+        -- Price from (auctionSource), or the other when it has no price. nil
+        -- when neither is installed or knows a price.
+        local SOURCES = {
+            { name = "Auctionator", price = FromAuctionator },
+            { name = "TradeSkillMaster", price = FromTSM },
+        }
+
+        function AuctionPrice(itemID)
+            local first = db and db.auctionSource == "tsm" and 2 or 1
+            for _, source in ipairs({ SOURCES[first], SOURCES[3 - first] }) do
+                local price = source.price(itemID)
+                if price then return price, source.name end
+            end
+        end
+
+        -- What the materials from disenchanting an item sell for, in copper, and
+        -- the addon that priced them, chosen the same way as auction prices. nil
+        -- when neither addon knows the materials' prices. link: the exact item,
+        -- for its item level; the item ID is used without one.
+        local function DisenchantFromAuctionator(itemID, link)
+            local api = AuctionatorAPI()
+            local ok, price
+            if link and api and api.GetDisenchantPriceByItemLink then
+                ok, price = pcall(api.GetDisenchantPriceByItemLink, "Pocket Goblin", link)
+            elseif api and api.GetDisenchantPriceByItemID then
+                ok, price = pcall(api.GetDisenchantPriceByItemID, "Pocket Goblin", itemID)
+            end
+            -- Auctionator says 0 when it has no price for any of the materials.
+            if ok and type(price) == "number" and price > 0 then return price end
+        end
+
+        local function DisenchantFromTSM(itemID)
+            if not (TSM_API and TSM_API.GetCustomPriceValue) then return nil end
+            local ok, price = pcall(TSM_API.GetCustomPriceValue, "destroy", "i:" .. itemID)
+            if ok and type(price) == "number" and price > 0 then return price end
+        end
+
+        local DISENCHANT_SOURCES = {
+            { name = "Auctionator", price = DisenchantFromAuctionator },
+            { name = "TradeSkillMaster", price = DisenchantFromTSM },
+        }
+
+        function ns.DisenchantPrice(itemID, link)
+            local first = db and db.auctionSource == "tsm" and 2 or 1
+            for _, source in ipairs({ DISENCHANT_SOURCES[first], DISENCHANT_SOURCES[3 - first] }) do
+                local price = source.price(itemID, link)
+                if price then return price, source.name end
+            end
+        end
+
+        -- Whether Auctionator and TradeSkillMaster are installed, for the settings.
+        function ns.AuctionAddons()
+            return AuctionatorAPI() ~= nil, TSM_API ~= nil
+        end
+        function ns.HasAuctionAddon()
+            return AuctionatorAPI() ~= nil or TSM_API ~= nil
+        end
+    end
 end
 
--- Whether an item is an upgrade for you: true or false, or nil when there's
--- no telling (Pawn has no answer for it, or its item level isn't known yet).
-function ns.UpgradeVerdict(itemID, link)
-    if PawnReady() then return PawnUpgrade(link or ("item:" .. itemID), false) end
-    if not ItemLevel(link or itemID) then return nil end
-    return IsUpgrade(itemID, link)
-end
-
+-- Recipes: whether you know one, or have its profession.
+local Recipes = {}
 do
-    -- Auctionator remembers the cheapest listing of its last scan; one
-    -- older than this many days is left out, as prices move on.
-    local AUCTIONATOR_MAX_DAYS = 7
-
-    local function AuctionatorAPI()
-        return Auctionator and Auctionator.API and Auctionator.API.v1
-    end
-
-    local function FromAuctionator(itemID)
-        local api = AuctionatorAPI()
-        if not (api and api.GetAuctionPriceByItemID) then return nil end
-        local ok, price = pcall(api.GetAuctionPriceByItemID, "Pocket Goblin", itemID)
-        if not ok or type(price) ~= "number" then return nil end
-        if api.GetAuctionAgeByItemID then
-            local known, days = pcall(api.GetAuctionAgeByItemID, "Pocket Goblin", itemID)
-            if known and type(days) == "number" and days > AUCTIONATOR_MAX_DAYS then return nil end
+    -- True if the tooltip of the recipe in a bag slot says you already know it.
+    function Recipes.IsKnown(bag, slot)
+        local known = ITEM_SPELL_KNOWN
+        if not known or not (C_TooltipInfo and C_TooltipInfo.GetBagItem) then return false end
+        local data = C_TooltipInfo.GetBagItem(bag, slot)
+        for _, line in ipairs(data and data.lines or {}) do
+            if line.leftText == known then return true end
         end
-        return price
+        return false
     end
 
-    -- TSM's market value: its average of recent prices.
-    local function FromTSM(itemID)
-        if not (TSM_API and TSM_API.GetCustomPriceValue) then return nil end
-        local ok, price = pcall(TSM_API.GetCustomPriceValue, "dbmarket", "i:" .. itemID)
-        if ok and type(price) == "number" then return price end
-    end
-
-    -- The auction house price of an item, in copper, and the addon it came
-    -- from ("Auctionator" or "TradeSkillMaster"): the one chosen first under
-    -- Price from (auctionSource), or the other when it has no price. nil
-    -- when neither is installed or knows a price.
-    local SOURCES = {
-        { name = "Auctionator", price = FromAuctionator },
-        { name = "TradeSkillMaster", price = FromTSM },
+    -- Recipe kinds (item subclasses) of the primary professions that make
+    -- things, and each one's skill line. Cooking, First Aid and Fishing
+    -- aren't here: anyone can learn them at any time. Nor are class books.
+    local RECIPE_PROFESSION = {
+        [1] = 165, -- Leatherworking
+        [2] = 197, -- Tailoring
+        [3] = 202, -- Engineering
+        [4] = 164, -- Blacksmithing
+        [6] = 171, -- Alchemy
+        [8] = 333, -- Enchanting
+        [10] = 755, -- Jewelcrafting
+        [11] = 773, -- Inscription
     }
+    -- Primary professions' skill lines, gathering ones included.
+    local PRIMARY_PROFESSION = { [182] = true, [186] = true, [393] = true }
+    for _, skillLine in pairs(RECIPE_PROFESSION) do PRIMARY_PROFESSION[skillLine] = true end
 
-    function AuctionPrice(itemID)
-        local first = db and db.auctionSource == "tsm" and 2 or 1
-        for _, source in ipairs({ SOURCES[first], SOURCES[3 - first] }) do
-            local price = source.price(itemID)
-            if price then return price, source.name end
+    -- The skill lines of your primary professions, as a set, or nil while
+    -- the game hasn't loaded your skills yet (or gives a profession this
+    -- doesn't know), so that nothing is sold on a guess. Kept until
+    -- Recipes.ProfessionsChanged.
+    local professions
+    local function Professions()
+        if professions then return professions end
+        if not (GetProfessions and GetProfessionInfo) then return nil end
+        local numSkillLines = C_SkillInfo and C_SkillInfo.GetNumSkillLines and C_SkillInfo.GetNumSkillLines()
+            or GetNumSkillLines and GetNumSkillLines() or 0
+        if numSkillLines == 0 then return nil end
+        local have = {}
+        local prof1, prof2 = GetProfessions()
+        for _, index in ipairs({ prof1 or false, prof2 or false }) do
+            if index then
+                local skillLine = select(7, GetProfessionInfo(index))
+                if not PRIMARY_PROFESSION[skillLine] then return nil end
+                have[skillLine] = true
+            end
         end
+        professions = have
+        return have
     end
 
-    -- What the materials from disenchanting an item sell for, in copper, and
-    -- the addon that priced them, chosen the same way as auction prices. nil
-    -- when neither addon knows the materials' prices. link: the exact item,
-    -- for its item level; the item ID is used without one.
-    local function DisenchantFromAuctionator(itemID, link)
-        local api = AuctionatorAPI()
-        local ok, price
-        if link and api and api.GetDisenchantPriceByItemLink then
-            ok, price = pcall(api.GetDisenchantPriceByItemLink, "Pocket Goblin", link)
-        elseif api and api.GetDisenchantPriceByItemID then
-            ok, price = pcall(api.GetDisenchantPriceByItemID, "Pocket Goblin", itemID)
-        end
-        -- Auctionator says 0 when it has no price for any of the materials.
-        if ok and type(price) == "number" and price > 0 then return price end
+    -- Which primary professions you have, as text, to tell when they change.
+    local function ProfessionsKey()
+        local have = Professions()
+        if not have then return "" end
+        local lines = {}
+        for skillLine in pairs(have) do lines[#lines + 1] = skillLine end
+        table.sort(lines)
+        return table.concat(lines, ",")
     end
 
-    local function DisenchantFromTSM(itemID)
-        if not (TSM_API and TSM_API.GetCustomPriceValue) then return nil end
-        local ok, price = pcall(TSM_API.GetCustomPriceValue, "destroy", "i:" .. itemID)
-        if ok and type(price) == "number" and price > 0 then return price end
+    -- True if a recipe is for a primary crafting profession you don't have.
+    -- False while your professions aren't known yet.
+    function Recipes.ForOtherProfession(subClassID)
+        local skillLine = RECIPE_PROFESSION[subClassID]
+        local have = skillLine and Professions()
+        return have ~= nil and not have[skillLine]
     end
 
-    local DISENCHANT_SOURCES = {
-        { name = "Auctionator", price = DisenchantFromAuctionator },
-        { name = "TradeSkillMaster", price = DisenchantFromTSM },
-    }
-
-    function ns.DisenchantPrice(itemID, link)
-        local first = db and db.auctionSource == "tsm" and 2 or 1
-        for _, source in ipairs({ DISENCHANT_SOURCES[first], DISENCHANT_SOURCES[3 - first] }) do
-            local price = source.price(itemID, link)
-            if price then return price, source.name end
-        end
+    -- Reads your professions again (on SPELLS_CHANGED). True if they changed.
+    function Recipes.ProfessionsChanged()
+        local had = ProfessionsKey()
+        professions = nil
+        return ProfessionsKey() ~= had
     end
-
-    -- Whether Auctionator and TradeSkillMaster are installed, for the settings.
-    function ns.AuctionAddons()
-        return AuctionatorAPI() ~= nil, TSM_API ~= nil
-    end
-    function ns.HasAuctionAddon()
-        return AuctionatorAPI() ~= nil or TSM_API ~= nil
-    end
-end
-
--- True if the tooltip of the recipe in a bag slot says you already know it.
-local function IsKnownRecipe(bag, slot)
-    local known = ITEM_SPELL_KNOWN
-    if not known or not (C_TooltipInfo and C_TooltipInfo.GetBagItem) then return false end
-    local data = C_TooltipInfo.GetBagItem(bag, slot)
-    for _, line in ipairs(data and data.lines or {}) do
-        if line.leftText == known then return true end
-    end
-    return false
 end
 
 local function InEquipmentSet(bag, slot)
@@ -798,462 +875,375 @@ end
 -- Food and drink you've outgrown
 ------------------------------------------------------------------------
 
-local CONSUMABLE = Enum.ItemClass and Enum.ItemClass.Consumable or 0
-local PROJECTILE = Enum.ItemClass and Enum.ItemClass.Projectile or 6
-local FOOD_SPELL, DRINK_SPELL = 433, 430 -- the basic "Food" and "Drink" effects
+-- Used outside the block below.
+local bestFood, UpdateBestFood, REASONS, JunkReason, AsksFirst
+do
+    local CONSUMABLE = Enum.ItemClass and Enum.ItemClass.Consumable or 0
+    local PROJECTILE = Enum.ItemClass and Enum.ItemClass.Projectile or 6
+    local FOOD_SPELL, DRINK_SPELL = 433, 430 -- the basic "Food" and "Drink" effects
 
-local foodKinds = {} -- [itemID] = "food" | "drink" | false (cached)
-local bestFood = {}  -- [kind] = highest required level you carry enough of and can use
+    local foodKinds = {} -- [itemID] = "food" | "drink" | false (cached)
+    bestFood = {}  -- [kind] = highest required level you carry enough of and can use
 
-local function SpellName(spellID)
-    if C_Spell and C_Spell.GetSpellName then return C_Spell.GetSpellName(spellID) end
-    return GetSpellInfo and GetSpellInfo(spellID)
-end
+    local function SpellName(spellID)
+        if C_Spell and C_Spell.GetSpellName then return C_Spell.GetSpellName(spellID) end
+        return GetSpellInfo and GetSpellInfo(spellID)
+    end
 
--- Conjured food and water vanish when you log out, so for most classes they
--- never count as better than food you'd keep. Mages can always conjure more,
--- so theirs do (see UpdateBestFood). Recognised by the game's "Conjured Item"
--- tooltip line.
-local conjured = {} -- [itemID] = true/false (cached)
+    -- Conjured food and water vanish when you log out, so for most classes they
+    -- never count as better than food you'd keep. Mages can always conjure more,
+    -- so theirs do (see UpdateBestFood). Recognised by the game's "Conjured Item"
+    -- tooltip line.
+    local conjured = {} -- [itemID] = true/false (cached)
 
-local function IsConjured(itemID)
-    if conjured[itemID] == nil then
+    local function IsConjured(itemID)
+        if conjured[itemID] == nil then
+            local data = C_TooltipInfo and C_TooltipInfo.GetItemByID(itemID)
+            local found = false
+            for _, line in ipairs(data and data.lines or {}) do
+                if ITEM_CONJURED and line.leftText == ITEM_CONJURED then found = true end
+            end
+            if not data then return false end -- not loaded yet; check again later
+            conjured[itemID] = found
+        end
+        return conjured[itemID]
+    end
+
+    -- Food that gives Well Fed is eaten for its buff, so it's never outgrown.
+    local function IsBuffFood(itemID)
         local data = C_TooltipInfo and C_TooltipInfo.GetItemByID(itemID)
-        local found = false
         for _, line in ipairs(data and data.lines or {}) do
-            if ITEM_CONJURED and line.leftText == ITEM_CONJURED then found = true end
+            local text = line.leftText and line.leftText:lower()
+            if text and text:find(L["well fed"], 1, true) then return true end
         end
-        if not data then return false end -- not loaded yet; check again later
-        conjured[itemID] = found
+        return false
     end
-    return conjured[itemID]
-end
 
--- Food that gives Well Fed is eaten for its buff, so it's never outgrown.
-local function IsBuffFood(itemID)
-    local data = C_TooltipInfo and C_TooltipInfo.GetItemByID(itemID)
-    for _, line in ipairs(data and data.lines or {}) do
-        local text = line.leftText and line.leftText:lower()
-        if text and text:find(L["well fed"], 1, true) then return true end
+    -- "food" or "drink" for plain food and drink, nil for anything else,
+    -- including buff food and food-and-drink combos. Goes by the item's use
+    -- effect: Classic items are plain "Consumable", without a food subtype.
+    local function FoodKind(itemID)
+        local kind = foodKinds[itemID]
+        if kind ~= nil then return kind or nil end
+
+        local classID = select(6, C_Item.GetItemInfoInstant(itemID))
+        if classID ~= CONSUMABLE or not C_Item.GetItemSpell then
+            foodKinds[itemID] = false
+            return nil
+        end
+        local spell = C_Item.GetItemSpell(itemID)
+        local foodName, drinkName = SpellName(FOOD_SPELL), SpellName(DRINK_SPELL)
+        if not spell or not foodName or not C_Item.IsItemDataCachedByID(itemID) then
+            C_Item.RequestLoadItemDataByID(itemID)
+            return nil -- not loaded yet; decide (and remember) next time
+        end
+        kind = (spell == foodName and "food") or (spell == drinkName and "drink") or false
+        if kind and IsBuffFood(itemID) then kind = false end
+        foodKinds[itemID] = kind
+        return kind or nil
     end
-    return false
-end
 
--- "food" or "drink" for plain food and drink, nil for anything else,
--- including buff food and food-and-drink combos. Goes by the item's use
--- effect: Classic items are plain "Consumable", without a food subtype.
-local function FoodKind(itemID)
-    local kind = foodKinds[itemID]
-    if kind ~= nil then return kind or nil end
-
-    local classID = select(6, C_Item.GetItemInfoInstant(itemID))
-    if classID ~= CONSUMABLE or not C_Item.GetItemSpell then
-        foodKinds[itemID] = false
-        return nil
-    end
-    local spell = C_Item.GetItemSpell(itemID)
-    local foodName, drinkName = SpellName(FOOD_SPELL), SpellName(DRINK_SPELL)
-    if not spell or not foodName or not C_Item.IsItemDataCachedByID(itemID) then
-        C_Item.RequestLoadItemDataByID(itemID)
-        return nil -- not loaded yet; decide (and remember) next time
-    end
-    kind = (spell == foodName and "food") or (spell == drinkName and "drink") or false
-    if kind and IsBuffFood(itemID) then kind = false end
-    foodKinds[itemID] = kind
-    return kind or nil
-end
-
--- Finds the best food and drink in the bags: the highest required level
--- you can use, counting only kinds you carry at least oldFoodMinBetter of.
--- Conjured items don't count, except a mage's, and nor does anything else
--- without a vendor price. Conjured items are never sold themselves (see
--- RuleReason).
-local function UpdateBestFood()
-    wipe(bestFood)
-    if not db or not db.sellOldFood then return end
-    local playerLevel = UnitLevel("player")
-    local mage = select(2, UnitClass("player")) == "MAGE"
-    local carried = { food = {}, drink = {} } -- [kind][required level] = count
-    for bag = 0, LAST_BAG do
-        for slot = 1, C_Container.GetContainerNumSlots(bag) do
-            local info = C_Container.GetContainerItemInfo(bag, slot)
-            local kind = info and FoodKind(info.itemID)
-            local counts = false
-            if kind then
-                if IsConjured(info.itemID) then
-                    counts = mage
-                else
-                    counts = not info.hasNoValue
+    -- Finds the best food and drink in the bags: the highest required level
+    -- you can use, counting only kinds you carry at least oldFoodMinBetter of.
+    -- Conjured items don't count, except a mage's, and nor does anything else
+    -- without a vendor price. Conjured items are never sold themselves (see
+    -- RuleReason).
+    function UpdateBestFood()
+        wipe(bestFood)
+        if not db or not db.sellOldFood then return end
+        local playerLevel = UnitLevel("player")
+        local mage = select(2, UnitClass("player")) == "MAGE"
+        local carried = { food = {}, drink = {} } -- [kind][required level] = count
+        for bag = 0, LAST_BAG do
+            for slot = 1, C_Container.GetContainerNumSlots(bag) do
+                local info = C_Container.GetContainerItemInfo(bag, slot)
+                local kind = info and FoodKind(info.itemID)
+                local counts = false
+                if kind then
+                    if IsConjured(info.itemID) then
+                        counts = mage
+                    else
+                        counts = not info.hasNoValue
+                    end
+                end
+                if counts then
+                    local level = select(5, C_Item.GetItemInfo(info.itemID)) or 0
+                    if level <= playerLevel then
+                        carried[kind][level] = (carried[kind][level] or 0) + (info.stackCount or 1)
+                    end
                 end
             end
-            if counts then
-                local level = select(5, C_Item.GetItemInfo(info.itemID)) or 0
-                if level <= playerLevel then
-                    carried[kind][level] = (carried[kind][level] or 0) + (info.stackCount or 1)
+        end
+        for kind, levels in pairs(carried) do
+            for level, count in pairs(levels) do
+                if count >= db.oldFoodMinBetter and level > (bestFood[kind] or -1) then
+                    bestFood[kind] = level
                 end
             end
         end
     end
-    for kind, levels in pairs(carried) do
-        for level, count in pairs(levels) do
-            if count >= db.oldFoodMinBetter and level > (bestFood[kind] or -1) then
-                bestFood[kind] = level
-            end
-        end
-    end
-end
-ns.UpdateBestFood = UpdateBestFood
+    ns.UpdateBestFood = UpdateBestFood
 
-local REASONS = {
-    flagged = L["on your list"],
-    grey = L["grey item"],
-    whiteGear = L["white gear"],
-    oldFood = L["you have better"],
-    cheap = L["cheap white item"],
-    unusable = L["your class can't use it"],
-    outgrown = L["you've outgrown it"],
-    outgrownFirst = L["you'll outgrow it before you can wear it"],
-    notYet = L["you can't wear it yet"],
-    notUpgrade = L["not an upgrade for you"],
-    lighterArmor = L["lighter armor than you wear"],
-    knownRecipe = L["recipe you already know"],
-}
-ns.REASONS = REASONS
+    REASONS = {
+        flagged = L["on your list"],
+        grey = L["grey item"],
+        whiteGear = L["white gear"],
+        oldFood = L["you have better"],
+        cheap = L["cheap white item"],
+        unusable = L["your class can't use it"],
+        outgrown = L["you've outgrown it"],
+        outgrownFirst = L["you'll outgrow it before you can wear it"],
+        notYet = L["you can't wear it yet"],
+        notUpgrade = L["not an upgrade for you"],
+        lighterArmor = L["lighter armor than you wear"],
+        knownRecipe = L["recipe you already know"],
+        otherRecipe = L["recipe for a profession you don't have"],
+    }
+    ns.REASONS = REASONS
 
--- Which junk rule would sell the item in a bag slot ("grey", "whiteGear",
--- "oldFood", "cheap", "unusable", "notYet", "outgrown", "outgrownFirst",
--- "lighterArmor", "notUpgrade" or "knownRecipe"), before your lists and keep rules have their say (see
--- JunkReason). info is the slot's C_Container.GetContainerItemInfo.
-local function RuleReason(info, bag, slot)
-    local itemID, quality = info.itemID, info.quality
-    if quality == POOR then return db.sellGreys and "grey" or nil end
-    if info.hasNoValue or NEVER_SELL_TOOLS[itemID] then return nil end
-    if db.skipQuestGear and ns.QUEST_GEAR[itemID] then return nil end
+    -- Which junk rule would sell the item in a bag slot ("grey", "whiteGear",
+    -- "oldFood", "cheap", "unusable", "notYet", "outgrown", "outgrownFirst",
+    -- "lighterArmor", "notUpgrade", "knownRecipe" or "otherRecipe"), before your lists and keep rules have their say (see
+    -- JunkReason). info is the slot's C_Container.GetContainerItemInfo.
+    local function RuleReason(info, bag, slot)
+        local itemID, quality = info.itemID, info.quality
+        if quality == POOR then return db.sellGreys and "grey" or nil end
+        if info.hasNoValue or NEVER_SELL_TOOLS[itemID] then return nil end
+        if db.skipQuestGear and ns.QUEST_GEAR[itemID] then return nil end
 
-    local _, _, _, equipLoc, _, classID, subClassID = C_Item.GetItemInfoInstant(itemID)
-    local isGear = (classID == WEAPON or classID == ARMOR) and equipLoc ~= nil and equipLoc ~= ""
-        and not NOT_GEAR_SLOTS[equipLoc]
+        local _, _, _, equipLoc, _, classID, subClassID = C_Item.GetItemInfoInstant(itemID)
+        local isGear = (classID == WEAPON or classID == ARMOR) and equipLoc ~= nil and equipLoc ~= ""
+            and not NOT_GEAR_SLOTS[equipLoc]
 
-    -- White gear from the level you choose; below it, only what your class
-    -- can never use (plate on a mage), since you might still wear the rest.
-    if quality == COMMON and db.sellWhiteGear and IsWhiteGear(itemID) then
-        if UnitLevel("player") >= db.whiteGearLevel then return "whiteGear" end
-        if not CanClassUse(classID, subClassID) then return "unusable" end
-    end
-
-    local foodKind = FoodKind(itemID)
-    if foodKind and db.sellOldFood and bestFood[foodKind] then
-        local level = select(5, C_Item.GetItemInfo(itemID)) or 0
-        if level < bestFood[foodKind] then return "oldFood" end
-    end
-
-    -- Cheap white items, apart from weapons and armor (the white-gear rule's
-    -- job, which also spares fishing poles, shirts and tabards), food and
-    -- drink (their own rule), ammo and class reagents (Ankh, Flash Powder...).
-    if quality == COMMON and db.sellCheapWhites and not foodKind and classID ~= WEAPON and classID ~= ARMOR
-        and classID ~= PROJECTILE and classID ~= REAGENT then
-        local price = select(11, C_Item.GetItemInfo(itemID)) or 0
-        if price > 0 and price < db.cheapWhiteLimit then return "cheap" end
-    end
-
-    -- Soulbound gear you can't use or have outgrown. Not fishing poles,
-    -- which no class lists and nobody outgrows.
-    if isGear and info.isBound and quality and quality <= EPIC and (db.sellSoulbound or db.sellOutgrown)
-        and not (classID == WEAPON and subClassID == FISHING_POLE) then
-        local level = UnitLevel("player")
-        -- Mail on a hunter or shaman, plate on a warrior or paladin, before
-        -- they learn to wear it at 40.
-        local notYet = false
-        if classID == ARMOR and level < 40 and subClassID > CLOTH and subClassID <= PLATE then
-            local heaviest = HeaviestArmor()
-            notYet = heaviest ~= nil and subClassID > heaviest
-        end
-        if db.sellSoulbound then
+        -- White gear from the level you choose; below it, only what your class
+        -- can never use (plate on a mage), since you might still wear the rest.
+        if quality == COMMON and db.sellWhiteGear and IsWhiteGear(itemID) then
+            if UnitLevel("player") >= db.whiteGearLevel then return "whiteGear" end
             if not CanClassUse(classID, subClassID) then return "unusable" end
-            if notYet then return "notYet" end
         end
-        if db.sellOutgrown then
-            -- The level it's meant for: its required level, or its item level
-            -- for gear without one, like many quest rewards.
-            local _, _, _, itemLevel, requiredLevel = C_Item.GetItemInfo(itemID)
-            local forLevel = (requiredLevel or 0) > 0 and requiredLevel or itemLevel or 0
-            if forLevel > 0 and forLevel <= level - db.outgrownLevels then return "outgrown" end
-            -- Armor you can't wear yet that you'll have outgrown by 40.
-            if notYet and forLevel > 0 and forLevel <= 40 - db.outgrownLevels then return "outgrownFirst" end
+
+        local foodKind = FoodKind(itemID)
+        if foodKind and db.sellOldFood and bestFood[foodKind] then
+            local level = select(5, C_Item.GetItemInfo(itemID)) or 0
+            if level < bestFood[foodKind] then return "oldFood" end
+        end
+
+        -- Cheap white items, apart from weapons and armor (the white-gear rule's
+        -- job, which also spares fishing poles, shirts and tabards), food and
+        -- drink (their own rule), ammo and class reagents (Ankh, Flash Powder...).
+        if quality == COMMON and db.sellCheapWhites and not foodKind and classID ~= WEAPON and classID ~= ARMOR
+            and classID ~= PROJECTILE and classID ~= REAGENT then
+            local price = select(11, C_Item.GetItemInfo(itemID)) or 0
+            if price > 0 and price < db.cheapWhiteLimit then return "cheap" end
+        end
+
+        -- Soulbound gear you can't use or have outgrown. Not fishing poles,
+        -- which no class lists and nobody outgrows.
+        if isGear and info.isBound and quality and quality <= EPIC and (db.sellSoulbound or db.sellOutgrown)
+            and not (classID == WEAPON and subClassID == FISHING_POLE) then
+            local level = UnitLevel("player")
+            -- Mail on a hunter or shaman, plate on a warrior or paladin, before
+            -- they learn to wear it at 40.
+            local notYet = false
+            if classID == ARMOR and level < 40 and subClassID > CLOTH and subClassID <= PLATE then
+                local heaviest = HeaviestArmor()
+                notYet = heaviest ~= nil and subClassID > heaviest
+            end
+            if db.sellSoulbound then
+                if not CanClassUse(classID, subClassID) then return "unusable" end
+                if notYet then return "notYet" end
+            end
+            if db.sellOutgrown then
+                -- The level it's meant for: its required level, or its item level
+                -- for gear without one, like many quest rewards.
+                local _, _, _, itemLevel, requiredLevel = C_Item.GetItemInfo(itemID)
+                local forLevel = (requiredLevel or 0) > 0 and requiredLevel or itemLevel or 0
+                if forLevel > 0 and forLevel <= level - db.outgrownLevels then return "outgrown" end
+                -- Armor you can't wear yet that you'll have outgrown by 40.
+                if notYet and forLevel > 0 and forLevel <= 40 - db.outgrownLevels then return "outgrownFirst" end
+            end
+        end
+
+        -- Soulbound armor lighter than you wear, like leather on a warrior. Only
+        -- soulbound: anything else could still go to the auction house. Cloaks
+        -- are cloth for everyone, so they don't count.
+        if isGear and info.isBound and quality and quality <= EPIC and db.sellLighterArmor and classID == ARMOR
+            and subClassID >= CLOTH and subClassID <= PLATE and equipLoc ~= "INVTYPE_CLOAK" then
+            local heaviest = HeaviestArmor()
+            if heaviest and subClassID < heaviest then return "lighterArmor" end
+        end
+
+        -- Soulbound gear that isn't an upgrade, by Pawn or item level. The
+        -- answer is a guess, so it always waits for your OK (AsksFirst).
+        if isGear and info.isBound and quality and quality <= EPIC and db.askNotUpgrade
+            and not (classID == WEAPON and subClassID == FISHING_POLE)
+            and ns.UpgradeVerdict(itemID, info.hyperlink) == false then
+            return "notUpgrade"
+        end
+
+        -- Only soulbound ones: a recipe you can trade could still go to an alt,
+        -- a friend or the auction house. A recipe for a profession you have but
+        -- aren't skilled enough for yet is kept.
+        if classID == RECIPE and db.sellKnownRecipes and info.isBound then
+            if Recipes.IsKnown(bag, slot) then return "knownRecipe" end
+            if Recipes.ForOtherProfession(subClassID) then return "otherRecipe" end
         end
     end
 
-    -- Soulbound armor lighter than you wear, like leather on a warrior. Only
-    -- soulbound: anything else could still go to the auction house. Cloaks
-    -- are cloth for everyone, so they don't count.
-    if isGear and info.isBound and quality and quality <= EPIC and db.sellLighterArmor and classID == ARMOR
-        and subClassID >= CLOTH and subClassID <= PLATE and equipLoc ~= "INVTYPE_CLOAK" then
-        local heaviest = HeaviestArmor()
-        if heaviest and subClassID < heaviest then return "lighterArmor" end
+    -- Why the item in a bag slot will be sold, or nil if it won't: your lists
+    -- first (an auto-sell item worth more at the auction house waits), then
+    -- equipment sets, then the junk rules. The keep rules come last and only
+    -- for items a rule would sell: they're the slower checks (equipped item
+    -- levels, auction prices), and most items in the bags aren't junk.
+    -- ignoreKeepRules answers "would it be sold if no keep rule protected it?".
+    function JunkReason(info, bag, slot, ignoreKeepRules)
+        local itemID = info.itemID
+        local flag = db.items[itemID]
+        if flag ~= nil then
+            if flag and not ignoreKeepRules and WorthAuctioning(itemID, info.isBound) then return nil end
+            return flag and "flagged" or nil
+        end
+        if InEquipmentSet(bag, slot) then return nil end
+        local reason = RuleReason(info, bag, slot)
+        if reason and not ignoreKeepRules and KeepRule(itemID, info.isBound, info.hyperlink) then return nil end
+        return reason
     end
+    ns.JunkReason = JunkReason
 
-    -- Soulbound gear that isn't an upgrade, by Pawn or item level. The
-    -- answer is a guess, so it always waits for your OK (AsksFirst).
-    if isGear and info.isBound and quality and quality <= EPIC and db.askNotUpgrade
-        and not (classID == WEAPON and subClassID == FISHING_POLE)
-        and ns.UpgradeVerdict(itemID, info.hyperlink) == false then
-        return "notUpgrade"
+    -- True if an item a junk rule would sell waits for your OK at the vendor:
+    -- from the askQuality setting up, epics and gear that isn't an upgrade
+    -- always. Items on your auto-sell list never ask.
+    function AsksFirst(info, reason)
+        if reason == "notUpgrade" then return true end
+        if not reason or reason == "flagged" or not info.quality then return false end
+        return info.quality >= math.min(db.askQuality, EPIC)
     end
-
-    -- Only soulbound ones: a recipe you can trade could still go to an alt,
-    -- a friend or the auction house.
-    if classID == RECIPE and db.sellKnownRecipes and info.isBound and IsKnownRecipe(bag, slot) then
-        return "knownRecipe"
-    end
+    ns.AsksFirst = AsksFirst
 end
-
--- Why the item in a bag slot will be sold, or nil if it won't: your lists
--- first (an auto-sell item worth more at the auction house waits), then
--- equipment sets, then the junk rules. The keep rules come last and only
--- for items a rule would sell: they're the slower checks (equipped item
--- levels, auction prices), and most items in the bags aren't junk.
--- ignoreKeepRules answers "would it be sold if no keep rule protected it?".
-local function JunkReason(info, bag, slot, ignoreKeepRules)
-    local itemID = info.itemID
-    local flag = db.items[itemID]
-    if flag ~= nil then
-        if flag and not ignoreKeepRules and WorthAuctioning(itemID, info.isBound) then return nil end
-        return flag and "flagged" or nil
-    end
-    if InEquipmentSet(bag, slot) then return nil end
-    local reason = RuleReason(info, bag, slot)
-    if reason and not ignoreKeepRules and KeepRule(itemID, info.isBound, info.hyperlink) then return nil end
-    return reason
-end
-ns.JunkReason = JunkReason
-
--- True if an item a junk rule would sell waits for your OK at the vendor:
--- from the askQuality setting up, epics and gear that isn't an upgrade
--- always. Items on your auto-sell list never ask.
-local function AsksFirst(info, reason)
-    if reason == "notUpgrade" then return true end
-    if not reason or reason == "flagged" or not info.quality then return false end
-    return info.quality >= math.min(db.askQuality, EPIC)
-end
-ns.AsksFirst = AsksFirst
 
 ------------------------------------------------------------------------
 -- Bag overlay: coin icon and greyed-out icon on items that will be sold
 ------------------------------------------------------------------------
 
-local containerFrames, containerFrameSet = {}, {}
-local overlayPending = false
-
-local function GetBagAndSlot(button)
-    local slot = button.GetID and button:GetID()
-    if not slot or slot <= 0 then return end
-
-    local bag
-    if button.GetBagID then
-        local ok, value = pcall(button.GetBagID, button)
-        if ok then bag = value end
-    end
-    if bag == nil then
-        bag = button.bagID
-    end
-    if bag == nil then
-        -- Classic-style bags: the container frame's ID is the bag ID.
-        local parent = button:GetParent()
-        if parent and containerFrameSet[parent] and parent ~= ContainerFrameCombinedBags then
-            bag = parent:GetID()
-        end
-    end
-    if type(bag) == "number" then
-        return bag, slot
-    end
-end
-
-local function SetCoin(button, show)
-    local coin = button.PocketGoblinIcon
-    if show and not coin then
-        coin = button:CreateTexture(nil, "OVERLAY", nil, 7)
-        if C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(JUNK_ATLAS) then
-            coin:SetAtlas(JUNK_ATLAS)
-        else
-            coin:SetTexture(FALLBACK_ICON)
-        end
-        button.PocketGoblinIcon = coin
-    end
-    if coin then
-        local size = COIN_SIZE * db.iconScale
-        coin:SetSize(size, size)
-        coin:ClearAllPoints()
-        coin:SetPoint(db.iconCorner, 0, 0)
-        coin:SetShown(show)
-    end
-    -- The game puts its own coin (the same picture) on every grey item. With
-    -- our icons on, our rules decide instead, so a grey that's kept (like an
-    -- upgrade) shows no coin at all.
-    if db.showIcons and button.JunkIcon then
-        button.JunkIcon:Hide()
-    end
-end
-
-local function GetIconTexture(button)
-    local name = button:GetName()
-    return button.icon or button.Icon or (name and _G[name .. "IconTexture"])
-end
-
-local function SetGreyedOut(button, greyed, locked)
-    local icon = GetIconTexture(button)
-    if not icon then return end
-    if greyed then
-        icon:SetDesaturated(true)
-        icon:SetAlpha(0.6)
-        button.PocketGoblinGreyed = true
-    elseif button.PocketGoblinGreyed then
-        -- Only undo our own change; Blizzard desaturates locked items.
-        icon:SetDesaturated(locked)
-        icon:SetAlpha(1)
-        button.PocketGoblinGreyed = nil
-    end
-end
-
--- Lock icon on items on the keep list, in the same corner as the coin
--- (an item is never both junk and kept).
-local function SetLock(button, show)
-    local lock = button.PocketGoblinLock
-    if show and not lock then
-        lock = button:CreateTexture(nil, "OVERLAY", nil, 7)
-        lock:SetTexture(LOCK_ICON)
-        lock:SetVertexColor(LOCK_COLOR[1], LOCK_COLOR[2], LOCK_COLOR[3])
-        button.PocketGoblinLock = lock
-    end
-    if lock then
-        local size = COIN_SIZE * db.iconScale * 0.85
-        lock:SetSize(size, size)
-        lock:ClearAllPoints()
-        lock:SetPoint(db.iconCorner, 0, 0)
-        lock:SetShown(show)
-    end
-end
-
--- A coin with a "?" in the coin's corner, for items that wait for your OK.
--- A green arrow on gear that's an upgrade, in the coin's corner.
-local function SetUpgrade(button, show)
-    local arrow = button.PocketGoblinUpgrade
-    if show and not arrow then
-        arrow = button:CreateTexture(nil, "OVERLAY", nil, 7)
-        arrow:SetTexture(UPGRADE_ICON) -- in colour, not tinted
-        button.PocketGoblinUpgrade = arrow
-    end
-    if arrow then
-        local size = COIN_SIZE * db.iconScale
-        arrow:SetSize(size, size)
-        arrow:ClearAllPoints()
-        arrow:SetPoint(db.iconCorner, 0, 0)
-        arrow:SetShown(show)
-    end
-end
-
-local function SetAsk(button, show)
-    local icon = button.PocketGoblinAsk
-    if show and not icon then
-        icon = button:CreateTexture(nil, "OVERLAY", nil, 7)
-        icon:SetTexture(ASK_ICON) -- in colour, not tinted
-        button.PocketGoblinAsk = icon
-    end
-    if icon then
-        local size = COIN_SIZE * db.iconScale
-        icon:SetSize(size, size)
-        icon:ClearAllPoints()
-        icon:SetPoint(db.iconCorner, 0, 0)
-        icon:SetShown(show)
-    end
-end
-
--- Equipment set icons by set name, from the Equipment Manager.
-local setIcons
-local function SetIconFor(setNames)
-    if not setIcons then
-        setIcons = {}
-        local sets = C_EquipmentSet and C_EquipmentSet.GetEquipmentSetIDs and C_EquipmentSet.GetEquipmentSetIDs()
-        for _, setID in ipairs(sets or {}) do
-            local name, icon = C_EquipmentSet.GetEquipmentSetInfo(setID)
-            if name then setIcons[name] = icon end
-        end
-    end
-    if type(setNames) ~= "string" then return SET_FALLBACK_ICON end
-    -- The game lists the item's sets as "Tank, Fire resistance"; use the first.
-    return setIcons[setNames] or setIcons[setNames:match("^(.-), ") or ""] or SET_FALLBACK_ICON
-end
-
--- The icon of the item's equipment set, framed, in the coin's corner. icon
--- is nil to hide it.
-local function SetSetIcon(button, icon)
-    local frame = button.PocketGoblinSet
-    if icon and not frame then
-        frame = CreateFrame("Frame", nil, button)
-        frame:SetFrameLevel(button:GetFrameLevel() + 2)
-        local border = frame:CreateTexture(nil, "ARTWORK", nil, 1)
-        border:SetAllPoints()
-        border:SetColorTexture(0, 0, 0, 0.9)
-        frame.icon = frame:CreateTexture(nil, "ARTWORK", nil, 2)
-        frame.icon:SetPoint("TOPLEFT", 1, -1)
-        frame.icon:SetPoint("BOTTOMRIGHT", -1, 1)
-        frame.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-        button.PocketGoblinSet = frame
-    end
-    if frame then
-        if icon then frame.icon:SetTexture(icon) end
-        local size = COIN_SIZE * db.iconScale * 0.8
-        frame:SetSize(size, size)
-        frame:ClearAllPoints()
-        frame:SetPoint(db.iconCorner, 1, -1)
-        frame:SetShown(icon ~= nil)
-    end
-end
-
--- The item's equipment set names, or nil if it isn't in one.
-local function EquipmentSets(bag, slot)
-    local getInfo = C_Container.GetContainerItemEquipmentSetInfo
-    if not getInfo then return nil end
-    local ok, inSet, names = pcall(getInfo, bag, slot)
-    if ok and inSet then return names or "" end
-end
-
--- The one icon an item in your bags gets, all in the same corner, in this
--- order: what happens at the vendor ("coin", or "ask" for the "?" coin), then
--- gear you've set aside on purpose ("lock", then "set", with the set's icon
--- as the second value), then "upgrade", then "disenchant" for gear worth more
--- disenchanted than sold; nil for none. The third
--- value is true for junk that sells (to grey it out). otherArrow: another
--- upgrade arrow already shows on it (Pawn's or the game's).
-local function ItemIcon(bag, slot, info, otherArrow)
-    if not info then return nil end
-    local reason = not info.hasNoValue and JunkReason(info, bag, slot)
-    local asks = AsksFirst(info, reason)
-    local junk = (reason and not asks) and true or false
-    if junk and db.showIcons then return "coin", nil, true end
-    if asks and db.showIcons then return "ask", nil, false end
-    if db.keepIcon and db.items[info.itemID] == false then return "lock", nil, junk end
-    local sets = db.setIcon and EquipmentSets(bag, slot)
-    if sets then return "set", SetIconFor(sets), junk end
-    if not otherArrow and ShowsUpgradeArrow(info.hyperlink) then return "upgrade", nil, junk end
-    if ns.ShowsDisenchantIcon(info.itemID, info.hyperlink, info.isBound) then return "disenchant", nil, junk end
-    return nil, nil, junk
-end
-ns.ItemIcon = ItemIcon
-
--- True if Pawn's arrows show in the bags (Pawn's own option; EllesmereUI's
--- bags follow it too).
-ns.PawnShowsBagArrows = PawnShowsBagArrows
-
-local PaintItemOverlay
+-- Used outside the block below.
+local setIcons, RefreshOverlays, HookContainerFrames, RegisterBaganatorPlugin, Debug
 do
-    -- A violet coin with a sparkle in the coin's corner, for gear worth more
-    -- disenchanted than sold.
-    local function SetDisenchant(button, show)
-        local icon = button.PocketGoblinDisenchant
+    local containerFrames, containerFrameSet = {}, {}
+    local overlayPending = false
+
+    local function GetBagAndSlot(button)
+        local slot = button.GetID and button:GetID()
+        if not slot or slot <= 0 then return end
+
+        local bag
+        if button.GetBagID then
+            local ok, value = pcall(button.GetBagID, button)
+            if ok then bag = value end
+        end
+        if bag == nil then
+            bag = button.bagID
+        end
+        if bag == nil then
+            -- Classic-style bags: the container frame's ID is the bag ID.
+            local parent = button:GetParent()
+            if parent and containerFrameSet[parent] and parent ~= ContainerFrameCombinedBags then
+                bag = parent:GetID()
+            end
+        end
+        if type(bag) == "number" then
+            return bag, slot
+        end
+    end
+
+    local function SetCoin(button, show)
+        local coin = button.PocketGoblinIcon
+        if show and not coin then
+            coin = button:CreateTexture(nil, "OVERLAY", nil, 7)
+            if C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(JUNK_ATLAS) then
+                coin:SetAtlas(JUNK_ATLAS)
+            else
+                coin:SetTexture(FALLBACK_ICON)
+            end
+            button.PocketGoblinIcon = coin
+        end
+        if coin then
+            local size = COIN_SIZE * db.iconScale
+            coin:SetSize(size, size)
+            coin:ClearAllPoints()
+            coin:SetPoint(db.iconCorner, 0, 0)
+            coin:SetShown(show)
+        end
+        -- The game puts its own coin (the same picture) on every grey item. With
+        -- our icons on, our rules decide instead, so a grey that's kept (like an
+        -- upgrade) shows no coin at all.
+        if db.showIcons and button.JunkIcon then
+            button.JunkIcon:Hide()
+        end
+    end
+
+    local function GetIconTexture(button)
+        local name = button:GetName()
+        return button.icon or button.Icon or (name and _G[name .. "IconTexture"])
+    end
+
+    local function SetGreyedOut(button, greyed, locked)
+        local icon = GetIconTexture(button)
+        if not icon then return end
+        if greyed then
+            icon:SetDesaturated(true)
+            icon:SetAlpha(0.6)
+            button.PocketGoblinGreyed = true
+        elseif button.PocketGoblinGreyed then
+            -- Only undo our own change; Blizzard desaturates locked items.
+            icon:SetDesaturated(locked)
+            icon:SetAlpha(1)
+            button.PocketGoblinGreyed = nil
+        end
+    end
+
+    -- Lock icon on items on the keep list, in the same corner as the coin
+    -- (an item is never both junk and kept).
+    local function SetLock(button, show)
+        local lock = button.PocketGoblinLock
+        if show and not lock then
+            lock = button:CreateTexture(nil, "OVERLAY", nil, 7)
+            lock:SetTexture(LOCK_ICON)
+            lock:SetVertexColor(LOCK_COLOR[1], LOCK_COLOR[2], LOCK_COLOR[3])
+            button.PocketGoblinLock = lock
+        end
+        if lock then
+            local size = COIN_SIZE * db.iconScale * 0.85
+            lock:SetSize(size, size)
+            lock:ClearAllPoints()
+            lock:SetPoint(db.iconCorner, 0, 0)
+            lock:SetShown(show)
+        end
+    end
+
+    -- A coin with a "?" in the coin's corner, for items that wait for your OK.
+    -- A green arrow on gear that's an upgrade, in the coin's corner.
+    local function SetUpgrade(button, show)
+        local arrow = button.PocketGoblinUpgrade
+        if show and not arrow then
+            arrow = button:CreateTexture(nil, "OVERLAY", nil, 7)
+            arrow:SetTexture(UPGRADE_ICON) -- in colour, not tinted
+            button.PocketGoblinUpgrade = arrow
+        end
+        if arrow then
+            local size = COIN_SIZE * db.iconScale
+            arrow:SetSize(size, size)
+            arrow:ClearAllPoints()
+            arrow:SetPoint(db.iconCorner, 0, 0)
+            arrow:SetShown(show)
+        end
+    end
+
+    local function SetAsk(button, show)
+        local icon = button.PocketGoblinAsk
         if show and not icon then
             icon = button:CreateTexture(nil, "OVERLAY", nil, 7)
-            icon:SetTexture(ns.ICONS.disenchant) -- in colour, not tinted
-            button.PocketGoblinDisenchant = icon
+            icon:SetTexture(ASK_ICON) -- in colour, not tinted
+            button.PocketGoblinAsk = icon
         end
         if icon then
             local size = COIN_SIZE * db.iconScale
@@ -1264,281 +1254,378 @@ do
         end
     end
 
-    -- A black outline around the icon showing (region), so it stands out
-    -- from the item's art: a black copy of it, a little bigger, just under
-    -- it. region nil hides it.
-    local function SetOutline(button, region)
-        local outline = button.PocketGoblinOutline
-        if region and not outline then
-            outline = button:CreateTexture(nil, "OVERLAY", nil, 6) -- just under the icons
-            button.PocketGoblinOutline = outline
-        end
-        if outline then
-            if region then
-                ns.CopyAsOutline(outline, region)
-                local size = region:GetWidth() * ns.ICONS.outlineScale
-                outline:SetSize(size, size)
-                outline:ClearAllPoints()
-                outline:SetPoint("CENTER", region)
-            end
-            outline:SetShown(region ~= nil)
-        end
-    end
-
-    -- Paints the icons on an item button in the bags; bag nil clears them.
-    -- Also for Bagnon's item buttons (Bagnon.lua), which know their own slot.
-    function PaintItemOverlay(button, bag, slot)
-        local info = bag and C_Container.GetContainerItemInfo(bag, slot)
-        -- No arrow of ours when Pawn draws its own in these bags, or the game's shows.
-        local otherArrow = PawnShowsBagArrows() or (button.UpgradeIcon and button.UpgradeIcon:IsShown())
-        local icon, setIcon, junk = ItemIcon(bag, slot, info, otherArrow)
-        SetCoin(button, icon == "coin")
-        SetAsk(button, icon == "ask")
-        SetUpgrade(button, icon == "upgrade")
-        SetLock(button, icon == "lock")
-        SetSetIcon(button, icon == "set" and setIcon or nil)
-        SetGreyedOut(button, junk and db.greyOut, info ~= nil and info.isLocked or false)
-        SetDisenchant(button, icon == "disenchant")
-        SetOutline(button, icon == "coin" and button.PocketGoblinIcon or icon == "ask" and button.PocketGoblinAsk
-            or icon == "lock" and button.PocketGoblinLock or icon == "upgrade" and button.PocketGoblinUpgrade
-            or icon == "disenchant" and button.PocketGoblinDisenchant or nil)
-    end
-end
-ns.PaintItemOverlay = PaintItemOverlay
-
-local function UpdateButtonOverlay(button)
-    PaintItemOverlay(button, GetBagAndSlot(button))
-end
-
-local function IsItemButton(frame)
-    return type(frame) == "table" and frame.IconBorder ~= nil and frame.GetID ~= nil
-end
-
--- Finds item buttons in the open bag frames several ways, since the
--- container code differs between client builds.
-local function ForEachBagButton(fn)
-    local seen = {}
-    local function visit(button)
-        if IsItemButton(button) and not seen[button] then
-            seen[button] = true
-            fn(button)
-        end
-    end
-
-    for _, frame in ipairs(containerFrames) do
-        if frame:IsShown() then
-            if type(frame.Items) == "table" then
-                for _, button in pairs(frame.Items) do visit(button) end
-            end
-            if frame.EnumerateValidItems then
-                pcall(function()
-                    for a, b in frame:EnumerateValidItems() do
-                        visit(type(b) == "table" and b or a)
-                    end
-                end)
-            end
-            for _, child in ipairs({ frame:GetChildren() }) do
-                visit(child)
+    -- Equipment set icons by set name, from the Equipment Manager.
+    local function SetIconFor(setNames)
+        if not setIcons then
+            setIcons = {}
+            local sets = C_EquipmentSet and C_EquipmentSet.GetEquipmentSetIDs and C_EquipmentSet.GetEquipmentSetIDs()
+            for _, setID in ipairs(sets or {}) do
+                local name, icon = C_EquipmentSet.GetEquipmentSetInfo(setID)
+                if name then setIcons[name] = icon end
             end
         end
+        if type(setNames) ~= "string" then return SET_FALLBACK_ICON end
+        -- The game lists the item's sets as "Tank, Fire resistance"; use the first.
+        return setIcons[setNames] or setIcons[setNames:match("^(.-), ") or ""] or SET_FALLBACK_ICON
     end
-end
 
--- An item in the open bags showing the coin, for the tour (Tour.lua).
-function ns.VisibleCoinItem()
-    local found
-    ForEachBagButton(function(button)
-        if not found and button.PocketGoblinIcon and button.PocketGoblinIcon:IsVisible() then found = button end
-    end)
-    return found or (ns.BagnonCoinItem and ns.BagnonCoinItem())
-end
-
--- Batched to once per frame; also lets Blizzard finish updating the bags first.
-local function RefreshOverlays()
-    if overlayPending or not db then return end
-    overlayPending = true
-    C_Timer.After(0, function()
-        overlayPending = false
-        ForEachBagButton(UpdateButtonOverlay)
-        if ns.RefreshBagnon then ns.RefreshBagnon() end
-    end)
-end
-ns.RefreshOverlays = RefreshOverlays
-
-local function HookContainerFrames()
-    local function add(frame)
-        if not frame or containerFrameSet[frame] then return end
-        containerFrameSet[frame] = true
-        containerFrames[#containerFrames + 1] = frame
-        frame:HookScript("OnShow", RefreshOverlays)
-        if frame.UpdateItems then
-            hooksecurefunc(frame, "UpdateItems", RefreshOverlays)
+    -- The icon of the item's equipment set, framed, in the coin's corner. icon
+    -- is nil to hide it.
+    local function SetSetIcon(button, icon)
+        local frame = button.PocketGoblinSet
+        if icon and not frame then
+            frame = CreateFrame("Frame", nil, button)
+            frame:SetFrameLevel(button:GetFrameLevel() + 2)
+            local border = frame:CreateTexture(nil, "ARTWORK", nil, 1)
+            border:SetAllPoints()
+            border:SetColorTexture(0, 0, 0, 0.9)
+            frame.icon = frame:CreateTexture(nil, "ARTWORK", nil, 2)
+            frame.icon:SetPoint("TOPLEFT", 1, -1)
+            frame.icon:SetPoint("BOTTOMRIGHT", -1, 1)
+            frame.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+            button.PocketGoblinSet = frame
+        end
+        if frame then
+            if icon then frame.icon:SetTexture(icon) end
+            local size = COIN_SIZE * db.iconScale * 0.8
+            frame:SetSize(size, size)
+            frame:ClearAllPoints()
+            frame:SetPoint(db.iconCorner, 1, -1)
+            frame:SetShown(icon ~= nil)
         end
     end
-    add(ContainerFrameCombinedBags)
-    for i = 1, (NUM_CONTAINER_FRAMES or 13) do
-        add(_G["ContainerFrame" .. i])
+
+    -- The item's equipment set names, or nil if it isn't in one.
+    local function EquipmentSets(bag, slot)
+        local getInfo = C_Container.GetContainerItemEquipmentSetInfo
+        if not getInfo then return nil end
+        local ok, inSet, names = pcall(getInfo, bag, slot)
+        if ok and inSet then return names or "" end
     end
 
-    -- Blizzard resets the icon when an item changes or is (un)locked, so
-    -- reapply straight away, then once more after the whole bag has updated.
-    local function onButtonUpdated(button)
-        if IsItemButton(button) and button.GetParent and containerFrameSet[button:GetParent()] then
-            UpdateButtonOverlay(button)
-            RefreshOverlays()
+    -- The one icon an item in your bags gets, all in the same corner, in this
+    -- order: what happens at the vendor ("coin", or "ask" for the "?" coin), then
+    -- gear you've set aside on purpose ("lock", then "set", with the set's icon
+    -- as the second value), then "upgrade", then "disenchant" for gear worth more
+    -- disenchanted than sold; nil for none. The third
+    -- value is true for junk that sells (to grey it out). otherArrow: another
+    -- upgrade arrow already shows on it (Pawn's or the game's).
+    local function ItemIcon(bag, slot, info, otherArrow)
+        if not info then return nil end
+        local reason = not info.hasNoValue and JunkReason(info, bag, slot)
+        local asks = AsksFirst(info, reason)
+        local junk = (reason and not asks) and true or false
+        if junk and db.showIcons then return "coin", nil, true end
+        if asks and db.showIcons then return "ask", nil, false end
+        if db.keepIcon and db.items[info.itemID] == false then return "lock", nil, junk end
+        local sets = db.setIcon and EquipmentSets(bag, slot)
+        if sets then return "set", SetIconFor(sets), junk end
+        if not otherArrow and ShowsUpgradeArrow(info.hyperlink) then return "upgrade", nil, junk end
+        if ns.ShowsDisenchantIcon(info.itemID, info.hyperlink, info.isBound) then return "disenchant", nil, junk end
+        return nil, nil, junk
+    end
+    ns.ItemIcon = ItemIcon
+
+    -- True if Pawn's arrows show in the bags (Pawn's own option; EllesmereUI's
+    -- bags follow it too).
+    ns.PawnShowsBagArrows = PawnShowsBagArrows
+
+    local PaintItemOverlay
+    do
+        -- A violet coin with a sparkle in the coin's corner, for gear worth more
+        -- disenchanted than sold.
+        local function SetDisenchant(button, show)
+            local icon = button.PocketGoblinDisenchant
+            if show and not icon then
+                icon = button:CreateTexture(nil, "OVERLAY", nil, 7)
+                icon:SetTexture(ns.ICONS.disenchant) -- in colour, not tinted
+                button.PocketGoblinDisenchant = icon
+            end
+            if icon then
+                local size = COIN_SIZE * db.iconScale
+                icon:SetSize(size, size)
+                icon:ClearAllPoints()
+                icon:SetPoint(db.iconCorner, 0, 0)
+                icon:SetShown(show)
+            end
+        end
+
+        -- A black outline around the icon showing (region), so it stands out
+        -- from the item's art: a black copy of it, a little bigger, just under
+        -- it. region nil hides it.
+        local function SetOutline(button, region)
+            local outline = button.PocketGoblinOutline
+            if region and not outline then
+                outline = button:CreateTexture(nil, "OVERLAY", nil, 6) -- just under the icons
+                button.PocketGoblinOutline = outline
+            end
+            if outline then
+                if region then
+                    ns.CopyAsOutline(outline, region)
+                    local size = region:GetWidth() * ns.ICONS.outlineScale
+                    outline:SetSize(size, size)
+                    outline:ClearAllPoints()
+                    outline:SetPoint("CENTER", region)
+                end
+                outline:SetShown(region ~= nil)
+            end
+        end
+
+        -- Paints the icons on an item button in the bags; bag nil clears them.
+        -- Also for Bagnon's item buttons (Bagnon.lua), which know their own slot.
+        function PaintItemOverlay(button, bag, slot)
+            local info = bag and C_Container.GetContainerItemInfo(bag, slot)
+            -- No arrow of ours when Pawn draws its own in these bags, or the game's shows.
+            local otherArrow = PawnShowsBagArrows() or (button.UpgradeIcon and button.UpgradeIcon:IsShown())
+            local icon, setIcon, junk = ItemIcon(bag, slot, info, otherArrow)
+            SetCoin(button, icon == "coin")
+            SetAsk(button, icon == "ask")
+            SetUpgrade(button, icon == "upgrade")
+            SetLock(button, icon == "lock")
+            SetSetIcon(button, icon == "set" and setIcon or nil)
+            SetGreyedOut(button, junk and db.greyOut, info ~= nil and info.isLocked or false)
+            SetDisenchant(button, icon == "disenchant")
+            SetOutline(button, icon == "coin" and button.PocketGoblinIcon or icon == "ask" and button.PocketGoblinAsk
+                or icon == "lock" and button.PocketGoblinLock or icon == "upgrade" and button.PocketGoblinUpgrade
+                or icon == "disenchant" and button.PocketGoblinDisenchant or nil)
         end
     end
-    for _, func in ipairs({ "SetItemButtonTexture", "SetItemButtonDesaturated" }) do
-        if type(_G[func]) == "function" then
-            hooksecurefunc(func, onButtonUpdated)
+    ns.PaintItemOverlay = PaintItemOverlay
+
+    local function UpdateButtonOverlay(button)
+        PaintItemOverlay(button, GetBagAndSlot(button))
+    end
+
+    local function IsItemButton(frame)
+        return type(frame) == "table" and frame.IconBorder ~= nil and frame.GetID ~= nil
+    end
+
+    -- Finds item buttons in the open bag frames several ways, since the
+    -- container code differs between client builds.
+    local function ForEachBagButton(fn)
+        local seen = {}
+        local function visit(button)
+            if IsItemButton(button) and not seen[button] then
+                seen[button] = true
+                fn(button)
+            end
+        end
+
+        for _, frame in ipairs(containerFrames) do
+            if frame:IsShown() then
+                if type(frame.Items) == "table" then
+                    for _, button in pairs(frame.Items) do visit(button) end
+                end
+                if frame.EnumerateValidItems then
+                    pcall(function()
+                        for a, b in frame:EnumerateValidItems() do
+                            visit(type(b) == "table" and b or a)
+                        end
+                    end)
+                end
+                for _, child in ipairs({ frame:GetChildren() }) do
+                    visit(child)
+                end
+            end
         end
     end
-end
 
-local function RegisterBaganatorPlugin()
-    if not (Baganator and Baganator.API and Baganator.API.RegisterJunkPlugin) then return end
-    Baganator.API.RegisterJunkPlugin("Pocket Goblin", "pocketgoblin", function(bag, slot, itemID, itemLink)
-        itemID = itemID or ItemIDFromLink(itemLink)
-        if not itemID then return false end
-        -- Items in the bags get the full rules; others (bank etc.) flags only.
-        local info = bag and slot and bag >= 0 and bag <= LAST_BAG and C_Container.GetContainerItemInfo(bag, slot)
-        if info and info.itemID == itemID then
-            local reason = JunkReason(info, bag, slot)
-            return reason ~= nil and not AsksFirst(info, reason)
+    -- An item in the open bags showing the coin, for the tour (Tour.lua).
+    function ns.VisibleCoinItem()
+        local found
+        ForEachBagButton(function(button)
+            if not found and button.PocketGoblinIcon and button.PocketGoblinIcon:IsVisible() then found = button end
+        end)
+        return found or (ns.BagnonCoinItem and ns.BagnonCoinItem())
+    end
+
+    -- Batched to once per frame; also lets Blizzard finish updating the bags first.
+    function RefreshOverlays()
+        if overlayPending or not db then return end
+        overlayPending = true
+        C_Timer.After(0, function()
+            overlayPending = false
+            ForEachBagButton(UpdateButtonOverlay)
+            if ns.RefreshBagnon then ns.RefreshBagnon() end
+        end)
+    end
+    ns.RefreshOverlays = RefreshOverlays
+
+    function HookContainerFrames()
+        local function add(frame)
+            if not frame or containerFrameSet[frame] then return end
+            containerFrameSet[frame] = true
+            containerFrames[#containerFrames + 1] = frame
+            frame:HookScript("OnShow", RefreshOverlays)
+            if frame.UpdateItems then
+                hooksecurefunc(frame, "UpdateItems", RefreshOverlays)
+            end
         end
-        local _, _, quality = C_Item.GetItemInfo(itemLink or itemID)
-        return IsJunk(itemID, quality) and true or false
-    end)
-
-    if Baganator.API.RegisterCornerWidget then
-        Baganator.API.RegisterCornerWidget(L["Pocket Goblin: kept"], "pocketgoblin_keep",
-            function(_, details)
-                if not details.itemID then return nil end -- item info not ready yet
-                return db.keepIcon and db.items[details.itemID] == false
-            end,
-            function(itemButton)
-                local corner = CreateFrame("Frame", nil, itemButton)
-                corner:SetSize(14, 14)
-                local lock = corner:CreateTexture(nil, "OVERLAY")
-                lock:SetAllPoints()
-                lock:SetTexture(LOCK_ICON)
-                lock:SetVertexColor(LOCK_COLOR[1], LOCK_COLOR[2], LOCK_COLOR[3])
-                return corner
-            end,
-            { corner = "top_left", priority = 1 })
-        Baganator.API.RegisterCornerWidget(L["Pocket Goblin: upgrade"], "pocketgoblin_upgrade",
-            function(_, details)
-                if not details.itemID then return nil end -- item info not ready yet
-                return ShowsUpgradeArrow(details.itemLink)
-            end,
-            function(itemButton)
-                local arrow = itemButton:CreateTexture(nil, "OVERLAY")
-                arrow:SetTexture(UPGRADE_ICON)
-                arrow:SetSize(15, 15)
-                return arrow
-            end,
-            { corner = "top_left", priority = 2 })
-        Baganator.API.RegisterCornerWidget(L["Pocket Goblin: disenchant"], "pocketgoblin_disenchant",
-            function(_, details)
-                if not details.itemID then return nil end -- item info not ready yet
-                return ns.ShowsDisenchantIcon(details.itemID, details.itemLink, details.isBound)
-            end,
-            function(itemButton)
-                local icon = itemButton:CreateTexture(nil, "OVERLAY")
-                icon:SetTexture(ns.ICONS.disenchant)
-                icon:SetSize(15, 15)
-                return icon
-            end,
-            { corner = "top_left", priority = 3 })
-    end
-end
-
-local function FrameName(frame)
-    if not frame then return "none" end
-    return (frame.GetDebugName and frame:GetDebugName()) or frame:GetName() or tostring(frame)
-end
-
--- Prints what the overlay code can see, to diagnose missing coin icons.
--- Collects details for a bug report and opens them in a window to copy
--- (or prints them to chat).
-local function Debug(toChat)
-    local lines = {}
-    local function add(text, ...)
-        lines[#lines + 1] = select("#", ...) > 0 and text:format(...) or text
-    end
-
-    local version, build, _, interface = GetBuildInfo()
-    add("Pocket Goblin %s, client %s (%s, interface %s), locale %s",
-        tostring(ns.VERSION), tostring(version), tostring(build), tostring(interface), GetLocale())
-    add("Character: level %d %s, profile %s", UnitLevel("player"), select(2, UnitClass("player")) or "?",
-        tostring(ns.GetProfileName()))
-
-    local loaded = {}
-    for _, name in ipairs(BAG_ADDONS) do
-        if C_AddOns and C_AddOns.IsAddOnLoaded(name) then loaded[#loaded + 1] = name end
-    end
-    add("Bag addons loaded: %s", #loaded > 0 and table.concat(loaded, ", ") or "none")
-    local sellers = ns.OtherJunkSellers()
-    for i, seller in ipairs(sellers) do sellers[i] = seller.name end
-    add("Other addons selling junk: %s", #sellers > 0 and table.concat(sellers, ", ") or "none")
-
-    local shown, buttons, mapped, flagged = 0, 0, 0, 0
-    for _, frame in ipairs(containerFrames) do
-        if frame:IsShown() then shown = shown + 1 end
-    end
-    ForEachBagButton(function(button)
-        buttons = buttons + 1
-        local bag, slot = GetBagAndSlot(button)
-        if bag then
-            mapped = mapped + 1
-            local itemID = C_Container.GetContainerItemID(bag, slot)
-            if itemID and db.items[itemID] == true then flagged = flagged + 1 end
+        add(ContainerFrameCombinedBags)
+        for i = 1, (NUM_CONTAINER_FRAMES or 13) do
+            add(_G["ContainerFrame" .. i])
         end
-    end)
-    add("Bag frames: %d known, %d open. Item buttons: %d, with bag/slot: %d, flagged: %d.",
-        #containerFrames, shown, buttons, mapped, flagged)
 
-    ns.DebugDestroyButtons(add)
-    if ns.DebugMakeRoom then ns.DebugMakeRoom(add) end
-    if ns.DebugSortButton then ns.DebugSortButton(add) else add("Sort button: BagSort.lua not loaded") end
-    add("Upgrades judged by %s; arrow %s (needs Pawn), keep rule %s.", ns.UpgradeSource(),
-        db.upgradeIcon and "on" or "off", db.protectUpgrades and "on" or "off")
-    add("Disenchant: %s, keep rule %s.", KnowsDisenchant() and "known" or "not known",
-        db.keepDisenchant and "on" or "off")
-    local worn, swapped = 0, 0
-    for _, entry in pairs(charData.worn) do
-        worn = worn + 1
-        if type(entry) == "table" and entry.equips >= 2 then swapped = swapped + 1 end
-    end
-    add("Ask first from quality %d, %d items waiting. Gear remembered: %d, put on more than once: %d, keep rule %s.",
-        db.askQuality, #ns.GetAskedItems(), worn, swapped, db.keepWorn and "on" or "off")
-    add("Outgrown food: %s. Best food you carry enough of: level %s. Best drink: level %s.",
-        db.sellOldFood and "on" or "off", tostring(bestFood.food or "none"), tostring(bestFood.drink or "none"))
-
-    local sellCount, keepCount = 0, 0
-    for _, flag in pairs(db.items) do
-        if flag then sellCount = sellCount + 1 else keepCount = keepCount + 1 end
-    end
-    add("Lists: %d on the auto-sell list, %d kept. Junk in bags: %d items.", sellCount, keepCount,
-        (ns.GetJunkSummary()))
-    local settings = {}
-    for _, key in ipairs({ "autoSell", "sellGreys", "sellWhiteGear", "sellOldFood", "sellCheapWhites",
-        "sellSoulbound", "sellOutgrown", "askNotUpgrade", "skipQuestGear", "keepValuable", "autoRepair", "destroyButton", "messages" }) do
-        settings[#settings + 1] = key .. "=" .. tostring(db[key])
-    end
-    add("Settings: %s", table.concat(settings, ", "))
-
-    local focus = GetMouseFrame()
-    if focus then
-        add("Mouse over: %s (parent %s), GetBagID: %s, bagID: %s, ID: %s, IconBorder: %s",
-            FrameName(focus), FrameName(focus:GetParent()), tostring(focus.GetBagID ~= nil),
-            tostring(focus.bagID), tostring(focus.GetID and focus:GetID()), tostring(focus.IconBorder ~= nil))
+        -- Blizzard resets the icon when an item changes or is (un)locked, so
+        -- reapply straight away, then once more after the whole bag has updated.
+        local function onButtonUpdated(button)
+            if IsItemButton(button) and button.GetParent and containerFrameSet[button:GetParent()] then
+                UpdateButtonOverlay(button)
+                RefreshOverlays()
+            end
+        end
+        for _, func in ipairs({ "SetItemButtonTexture", "SetItemButtonDesaturated" }) do
+            if type(_G[func]) == "function" then
+                hooksecurefunc(func, onButtonUpdated)
+            end
+        end
     end
 
-    if toChat then
-        for _, line in ipairs(lines) do Print(line) end
-    else
-        ns.ShowCopyWindow(L["Debug info"], table.concat(lines, "\n"))
+    function RegisterBaganatorPlugin()
+        if not (Baganator and Baganator.API and Baganator.API.RegisterJunkPlugin) then return end
+        Baganator.API.RegisterJunkPlugin("Pocket Goblin", "pocketgoblin", function(bag, slot, itemID, itemLink)
+            itemID = itemID or ItemIDFromLink(itemLink)
+            if not itemID then return false end
+            -- Items in the bags get the full rules; others (bank etc.) flags only.
+            local info = bag and slot and bag >= 0 and bag <= LAST_BAG and C_Container.GetContainerItemInfo(bag, slot)
+            if info and info.itemID == itemID then
+                local reason = JunkReason(info, bag, slot)
+                return reason ~= nil and not AsksFirst(info, reason)
+            end
+            local _, _, quality = C_Item.GetItemInfo(itemLink or itemID)
+            return IsJunk(itemID, quality) and true or false
+        end)
+
+        if Baganator.API.RegisterCornerWidget then
+            Baganator.API.RegisterCornerWidget(L["Pocket Goblin: kept"], "pocketgoblin_keep",
+                function(_, details)
+                    if not details.itemID then return nil end -- item info not ready yet
+                    return db.keepIcon and db.items[details.itemID] == false
+                end,
+                function(itemButton)
+                    local corner = CreateFrame("Frame", nil, itemButton)
+                    corner:SetSize(14, 14)
+                    local lock = corner:CreateTexture(nil, "OVERLAY")
+                    lock:SetAllPoints()
+                    lock:SetTexture(LOCK_ICON)
+                    lock:SetVertexColor(LOCK_COLOR[1], LOCK_COLOR[2], LOCK_COLOR[3])
+                    return corner
+                end,
+                { corner = "top_left", priority = 1 })
+            Baganator.API.RegisterCornerWidget(L["Pocket Goblin: upgrade"], "pocketgoblin_upgrade",
+                function(_, details)
+                    if not details.itemID then return nil end -- item info not ready yet
+                    return ShowsUpgradeArrow(details.itemLink)
+                end,
+                function(itemButton)
+                    local arrow = itemButton:CreateTexture(nil, "OVERLAY")
+                    arrow:SetTexture(UPGRADE_ICON)
+                    arrow:SetSize(15, 15)
+                    return arrow
+                end,
+                { corner = "top_left", priority = 2 })
+            Baganator.API.RegisterCornerWidget(L["Pocket Goblin: disenchant"], "pocketgoblin_disenchant",
+                function(_, details)
+                    if not details.itemID then return nil end -- item info not ready yet
+                    return ns.ShowsDisenchantIcon(details.itemID, details.itemLink, details.isBound)
+                end,
+                function(itemButton)
+                    local icon = itemButton:CreateTexture(nil, "OVERLAY")
+                    icon:SetTexture(ns.ICONS.disenchant)
+                    icon:SetSize(15, 15)
+                    return icon
+                end,
+                { corner = "top_left", priority = 3 })
+        end
+    end
+
+    local function FrameName(frame)
+        if not frame then return "none" end
+        return (frame.GetDebugName and frame:GetDebugName()) or frame:GetName() or tostring(frame)
+    end
+
+    -- Prints what the overlay code can see, to diagnose missing coin icons.
+    -- Collects details for a bug report and opens them in a window to copy
+    -- (or prints them to chat).
+    function Debug(toChat)
+        local lines = {}
+        local function add(text, ...)
+            lines[#lines + 1] = select("#", ...) > 0 and text:format(...) or text
+        end
+
+        local version, build, _, interface = GetBuildInfo()
+        add("Pocket Goblin %s, client %s (%s, interface %s), locale %s",
+            tostring(ns.VERSION), tostring(version), tostring(build), tostring(interface), GetLocale())
+        add("Character: level %d %s, profile %s", UnitLevel("player"), select(2, UnitClass("player")) or "?",
+            tostring(ns.GetProfileName()))
+
+        local loaded = {}
+        for _, name in ipairs(BAG_ADDONS) do
+            if C_AddOns and C_AddOns.IsAddOnLoaded(name) then loaded[#loaded + 1] = name end
+        end
+        add("Bag addons loaded: %s", #loaded > 0 and table.concat(loaded, ", ") or "none")
+        local sellers = ns.OtherJunkSellers()
+        for i, seller in ipairs(sellers) do sellers[i] = seller.name end
+        add("Other addons selling junk: %s", #sellers > 0 and table.concat(sellers, ", ") or "none")
+
+        local shown, buttons, mapped, flagged = 0, 0, 0, 0
+        for _, frame in ipairs(containerFrames) do
+            if frame:IsShown() then shown = shown + 1 end
+        end
+        ForEachBagButton(function(button)
+            buttons = buttons + 1
+            local bag, slot = GetBagAndSlot(button)
+            if bag then
+                mapped = mapped + 1
+                local itemID = C_Container.GetContainerItemID(bag, slot)
+                if itemID and db.items[itemID] == true then flagged = flagged + 1 end
+            end
+        end)
+        add("Bag frames: %d known, %d open. Item buttons: %d, with bag/slot: %d, flagged: %d.",
+            #containerFrames, shown, buttons, mapped, flagged)
+
+        ns.DebugDestroyButtons(add)
+        if ns.DebugMakeRoom then ns.DebugMakeRoom(add) end
+        if ns.DebugSortButton then ns.DebugSortButton(add) else add("Sort button: BagSort.lua not loaded") end
+        add("Upgrades judged by %s; arrow %s (needs Pawn), keep rule %s.", ns.UpgradeSource(),
+            db.upgradeIcon and "on" or "off", db.protectUpgrades and "on" or "off")
+        add("Disenchant: %s, keep rule %s.", KnowsDisenchant() and "known" or "not known",
+            db.keepDisenchant and "on" or "off")
+        local worn, swapped = 0, 0
+        for _, entry in pairs(charData.worn) do
+            worn = worn + 1
+            if type(entry) == "table" and entry.equips >= 2 then swapped = swapped + 1 end
+        end
+        add("Ask first from quality %d, %d items waiting. Gear remembered: %d, put on more than once: %d, keep rule %s.",
+            db.askQuality, #ns.GetAskedItems(), worn, swapped, db.keepWorn and "on" or "off")
+        add("Outgrown food: %s. Best food you carry enough of: level %s. Best drink: level %s.",
+            db.sellOldFood and "on" or "off", tostring(bestFood.food or "none"), tostring(bestFood.drink or "none"))
+
+        local sellCount, keepCount = 0, 0
+        for _, flag in pairs(db.items) do
+            if flag then sellCount = sellCount + 1 else keepCount = keepCount + 1 end
+        end
+        add("Lists: %d on the auto-sell list, %d kept. Junk in bags: %d items.", sellCount, keepCount,
+            (ns.GetJunkSummary()))
+        local settings = {}
+        for _, key in ipairs({ "autoSell", "sellGreys", "sellWhiteGear", "sellOldFood", "sellCheapWhites",
+            "sellSoulbound", "sellOutgrown", "askNotUpgrade", "skipQuestGear", "keepValuable", "autoRepair", "destroyButton", "messages" }) do
+            settings[#settings + 1] = key .. "=" .. tostring(db[key])
+        end
+        add("Settings: %s", table.concat(settings, ", "))
+
+        local focus = GetMouseFrame()
+        if focus then
+            add("Mouse over: %s (parent %s), GetBagID: %s, bagID: %s, ID: %s, IconBorder: %s",
+                FrameName(focus), FrameName(focus:GetParent()), tostring(focus.GetBagID ~= nil),
+                tostring(focus.bagID), tostring(focus.GetID and focus:GetID()), tostring(focus.IconBorder ~= nil))
+        end
+
+        if toChat then
+            for _, line in ipairs(lines) do Print(line) end
+        else
+            ns.ShowCopyWindow(L["Debug info"], table.concat(lines, "\n"))
+        end
     end
 end
 
@@ -2322,180 +2409,184 @@ function ns.GetCurrentVisit()
     return currentVisit
 end
 
--- The vendor's buyback list, oldest first: { { itemID, count, price, link } }.
--- itemID is 0 if the game hasn't sent the item yet.
-local function ReadBuybackList()
-    local list = {}
-    for index = 1, GetNumBuybackItems() do
-        local link = GetBuybackItemLink(index)
-        local _, _, price, quantity = GetBuybackItemInfo(index)
-        list[index] = {
-            itemID = link and ItemIDFromLink(link) or 0, link = link,
-            count = quantity or 1, price = price or 0,
-        }
+-- Used outside the block below.
+local ReadBuybackList, buybackSnapshot, OnBuyback, OnBuybackListChanged, StopBuyingBack
+do
+    -- The vendor's buyback list, oldest first: { { itemID, count, price, link } }.
+    -- itemID is 0 if the game hasn't sent the item yet.
+    function ReadBuybackList()
+        local list = {}
+        for index = 1, GetNumBuybackItems() do
+            local link = GetBuybackItemLink(index)
+            local _, _, price, quantity = GetBuybackItemInfo(index)
+            list[index] = {
+                itemID = link and ItemIDFromLink(link) or 0, link = link,
+                count = quantity or 1, price = price or 0,
+            }
+        end
+        return list
     end
-    return list
-end
 
-local function SameEntry(a, b)
-    return a.itemID == b.itemID and a.count == b.count
-end
+    local function SameEntry(a, b)
+        return a.itemID == b.itemID and a.count == b.count
+    end
 
--- New sales are added to the end of the buyback list, and when it's full
--- the oldest entries drop off the front. Finds how far the old list shifted
--- and returns the indices in the new list that weren't there before, plus
--- whether the lists still overlapped (if not, we can't be sure what's new).
-local function FindNewEntries(old, new)
-    for shift = 0, #old do
-        local overlaps = true
-        for i = shift + 1, #old do
-            local entry = new[i - shift]
-            if not entry or not SameEntry(old[i], entry) then
-                overlaps = false
+    -- New sales are added to the end of the buyback list, and when it's full
+    -- the oldest entries drop off the front. Finds how far the old list shifted
+    -- and returns the indices in the new list that weren't there before, plus
+    -- whether the lists still overlapped (if not, we can't be sure what's new).
+    local function FindNewEntries(old, new)
+        for shift = 0, #old do
+            local overlaps = true
+            for i = shift + 1, #old do
+                local entry = new[i - shift]
+                if not entry or not SameEntry(old[i], entry) then
+                    overlaps = false
+                    break
+                end
+            end
+            if overlaps then
+                local added = {}
+                for i = #old - shift + 1, #new do added[#added + 1] = i end
+                return added, shift < #old or #old == 0
+            end
+        end
+        return {}, false
+    end
+
+    -- The buyback list as of the last vendor update. A buyback removes its
+    -- entry right away, so this is what tells us which item was bought back.
+    buybackSnapshot = {}
+
+    -- Matches sold history items to a buyback list, newest sales first. Each
+    -- buyback entry matches at most one sale, so two identical stacks get one
+    -- each. Returns { [sold] = index } and { [sold] = its vendor visit }.
+    local function MatchSales(buybackList)
+        local available = {} -- "itemID:count" -> buyback indices
+        for index, entry in ipairs(buybackList) do
+            if entry.itemID ~= 0 then
+                local key = entry.itemID .. ":" .. entry.count
+                available[key] = available[key] or {}
+                table.insert(available[key], index)
+            end
+        end
+        local matches, visits = {}, {}
+        for _, visit in ipairs(charData.history) do
+            for _, sold in ipairs(visit.items) do
+                local indices = not sold.boughtBack and available[sold.itemID .. ":" .. sold.count]
+                if indices and #indices > 0 then
+                    matches[sold] = table.remove(indices)
+                    visits[sold] = visit
+                end
+            end
+        end
+        return matches, visits
+    end
+
+    function ns.MatchBuybacks()
+        if not merchantOpen then return {} end
+        return (MatchSales(ReadBuybackList()))
+    end
+
+    -- Runs after every buyback, whether from Pocket Goblin or the vendor's own
+    -- Buyback tab: marks the sale as bought back and takes it off the earnings.
+    function OnBuyback(index)
+        local matches, visits = MatchSales(buybackSnapshot)
+        for sold, matchedIndex in pairs(matches) do
+            if matchedIndex == index then
+                sold.boughtBack = true
+                AddEarnings(-sold.value, -1, sold.source ~= "you")
+                AddItemSale(charData, sold.itemID, sold.quality, -sold.count, -sold.value,
+                    visits[sold] and visits[sold].time or time(), SaleRule(sold))
+                -- Pocket Goblin sold it and you wanted it back: after a few times,
+                -- the vendor panel offers to keep it (GetSuggestion).
+                if sold.source ~= "you" and db.items[sold.itemID] ~= false and not db.noKeepSuggest[sold.itemID] then
+                    db.buybacks[sold.itemID] = (db.buybacks[sold.itemID] or 0) + 1
+                end
+                Summary(ns.Say("boughtBack", L["Bought back %s."], sold.link .. (sold.count > 1 and (" x" .. sold.count) or "")))
                 break
             end
         end
-        if overlaps then
-            local added = {}
-            for i = #old - shift + 1, #new do added[#added + 1] = i end
-            return added, shift < #old or #old == 0
-        end
-    end
-    return {}, false
-end
-
--- The buyback list as of the last vendor update. A buyback removes its
--- entry right away, so this is what tells us which item was bought back.
-local buybackSnapshot = {}
-
--- Matches sold history items to a buyback list, newest sales first. Each
--- buyback entry matches at most one sale, so two identical stacks get one
--- each. Returns { [sold] = index } and { [sold] = its vendor visit }.
-local function MatchSales(buybackList)
-    local available = {} -- "itemID:count" -> buyback indices
-    for index, entry in ipairs(buybackList) do
-        if entry.itemID ~= 0 then
-            local key = entry.itemID .. ":" .. entry.count
-            available[key] = available[key] or {}
-            table.insert(available[key], index)
-        end
-    end
-    local matches, visits = {}, {}
-    for _, visit in ipairs(charData.history) do
-        for _, sold in ipairs(visit.items) do
-            local indices = not sold.boughtBack and available[sold.itemID .. ":" .. sold.count]
-            if indices and #indices > 0 then
-                matches[sold] = table.remove(indices)
-                visits[sold] = visit
-            end
-        end
-    end
-    return matches, visits
-end
-
-function ns.MatchBuybacks()
-    if not merchantOpen then return {} end
-    return (MatchSales(ReadBuybackList()))
-end
-
--- Runs after every buyback, whether from Pocket Goblin or the vendor's own
--- Buyback tab: marks the sale as bought back and takes it off the earnings.
-local function OnBuyback(index)
-    local matches, visits = MatchSales(buybackSnapshot)
-    for sold, matchedIndex in pairs(matches) do
-        if matchedIndex == index then
-            sold.boughtBack = true
-            AddEarnings(-sold.value, -1, sold.source ~= "you")
-            AddItemSale(charData, sold.itemID, sold.quality, -sold.count, -sold.value,
-                visits[sold] and visits[sold].time or time(), SaleRule(sold))
-            -- Pocket Goblin sold it and you wanted it back: after a few times,
-            -- the vendor panel offers to keep it (GetSuggestion).
-            if sold.source ~= "you" and db.items[sold.itemID] ~= false and not db.noKeepSuggest[sold.itemID] then
-                db.buybacks[sold.itemID] = (db.buybacks[sold.itemID] or 0) + 1
-            end
-            Summary(ns.Say("boughtBack", L["Bought back %s."], sold.link .. (sold.count > 1 and (" x" .. sold.count) or "")))
-            break
-        end
-    end
-    -- Keep the snapshot in step, so the next update isn't mistaken for sales.
-    table.remove(buybackSnapshot, index)
-    RefreshWindow()
-    ns.UpdateMerchantPanel()
-end
-
--- Records sales that appeared in the buyback list since the last update.
-local function OnBuybackListChanged()
-    local list = ReadBuybackList()
-    local added, certain = FindNewEntries(buybackSnapshot, list)
-    for _, index in ipairs(added) do
-        local entry = list[index]
-        if entry.itemID ~= 0 then
-            local own = ClaimOwnSale(entry)
-            -- If the lists didn't overlap, only trust sales we know we made.
-            if own or certain then
-                RecordSale(entry, own and "goblin" or "you", own and own.rule)
-            end
-        end
-    end
-    buybackSnapshot = list
-end
-
--- Buys back a sold history item (from a click); OnBuyback does the rest.
-function ns.BuyBack(sold)
-    OnBuybackListChanged() -- record any sales the game hasn't reported yet
-    local index = MatchSales(buybackSnapshot)[sold]
-    if index then BuybackItem(index) end
-end
-
-local BUYBACK_INTERVAL = 0.3 -- seconds between buybacks in "Buy back all"
-local buybackTicker
-
-local function StopBuyingBack()
-    if buybackTicker then
-        buybackTicker:Cancel()
-        buybackTicker = nil
+        -- Keep the snapshot in step, so the next update isn't mistaken for sales.
+        table.remove(buybackSnapshot, index)
+        RefreshWindow()
         ns.UpdateMerchantPanel()
     end
-end
 
--- Buys back each of the sold history items in turn. Waits for the game to
--- confirm each buyback before the next, and stops when the bags are full,
--- the money runs out or the vendor closes.
-function ns.BuyBackAll(items)
-    if buybackTicker or ns.IsSelling() then return end
-    local queue, index, waits = {}, 0, 0
-    for i, sold in ipairs(items) do queue[i] = sold end
-    buybackTicker = C_Timer.NewTicker(BUYBACK_INTERVAL, function()
-        if not merchantOpen then
-            StopBuyingBack()
-            return
+    -- Records sales that appeared in the buyback list since the last update.
+    function OnBuybackListChanged()
+        local list = ReadBuybackList()
+        local added, certain = FindNewEntries(buybackSnapshot, list)
+        for _, index in ipairs(added) do
+            local entry = list[index]
+            if entry.itemID ~= 0 then
+                local own = ClaimOwnSale(entry)
+                -- If the lists didn't overlap, only trust sales we know we made.
+                if own or certain then
+                    RecordSale(entry, own and "goblin" or "you", own and own.rule)
+                end
+            end
         end
-        -- The last buyback hasn't reached the vendor's list yet.
-        if GetNumBuybackItems() ~= #buybackSnapshot then
-            waits = waits + 1
-            if waits > 10 then StopBuyingBack() end
-            return
-        end
-        waits = 0
-        index = index + 1
-        local sold = queue[index]
-        if not sold then
-            StopBuyingBack()
-        elseif ns.GetFreeBagSlots() == 0 then
-            Print(L["Your bags are full. Make room to buy back the rest."])
-            StopBuyingBack()
-        elseif GetMoney() < sold.value then
-            Print(L["Not enough money to buy back the rest."])
-            StopBuyingBack()
-        elseif not sold.boughtBack then
-            ns.BuyBack(sold)
-        end
-    end)
-    ns.UpdateMerchantPanel()
-end
+        buybackSnapshot = list
+    end
 
-function ns.IsBuyingBack()
-    return buybackTicker ~= nil
+    -- Buys back a sold history item (from a click); OnBuyback does the rest.
+    function ns.BuyBack(sold)
+        OnBuybackListChanged() -- record any sales the game hasn't reported yet
+        local index = MatchSales(buybackSnapshot)[sold]
+        if index then BuybackItem(index) end
+    end
+
+    local BUYBACK_INTERVAL = 0.3 -- seconds between buybacks in "Buy back all"
+    local buybackTicker
+
+    function StopBuyingBack()
+        if buybackTicker then
+            buybackTicker:Cancel()
+            buybackTicker = nil
+            ns.UpdateMerchantPanel()
+        end
+    end
+
+    -- Buys back each of the sold history items in turn. Waits for the game to
+    -- confirm each buyback before the next, and stops when the bags are full,
+    -- the money runs out or the vendor closes.
+    function ns.BuyBackAll(items)
+        if buybackTicker or ns.IsSelling() then return end
+        local queue, index, waits = {}, 0, 0
+        for i, sold in ipairs(items) do queue[i] = sold end
+        buybackTicker = C_Timer.NewTicker(BUYBACK_INTERVAL, function()
+            if not merchantOpen then
+                StopBuyingBack()
+                return
+            end
+            -- The last buyback hasn't reached the vendor's list yet.
+            if GetNumBuybackItems() ~= #buybackSnapshot then
+                waits = waits + 1
+                if waits > 10 then StopBuyingBack() end
+                return
+            end
+            waits = 0
+            index = index + 1
+            local sold = queue[index]
+            if not sold then
+                StopBuyingBack()
+            elseif ns.GetFreeBagSlots() == 0 then
+                Print(L["Your bags are full. Make room to buy back the rest."])
+                StopBuyingBack()
+            elseif GetMoney() < sold.value then
+                Print(L["Not enough money to buy back the rest."])
+                StopBuyingBack()
+            elseif not sold.boughtBack then
+                ns.BuyBack(sold)
+            end
+        end)
+        ns.UpdateMerchantPanel()
+    end
+
+    function ns.IsBuyingBack()
+        return buybackTicker ~= nil
+    end
 end
 
 ------------------------------------------------------------------------
@@ -2871,133 +2962,135 @@ end
 -- Slash commands
 ------------------------------------------------------------------------
 
-local function ParseItem(arg)
-    return ItemIDFromLink(arg) or tonumber(arg)
-end
-
-local function OnOff(value)
-    return value and "|cff00ff00on|r" or "|cffff4040off|r"
-end
-
-local function ShowHelp()
-    Print(L["Alt+Right-click an item in your bags to flag it."])
-    print(L["  /goblin - open the Pocket Goblin window"])
-    print(L["  /goblin settings - open the settings"])
-    print(L["  /goblin minimap - show or hide the minimap button"])
-    print(L["  /goblin chat [goblin|plain|summaries|none] - choose how the goblin talks in chat"])
-    print(L["  /goblin profile [name] - show or switch this character's profile"])
-    print(L["  /goblin sell - sell now (vendor must be open)"])
-    print(L["  /goblin sort - stack and sort your bags"])
-    print(L["  /goblin auto - toggle selling when a vendor opens ("] .. OnOff(db.autoSell) .. ")")
-    print(L["  /goblin greys - toggle selling all grey items ("] .. OnOff(db.sellGreys) .. ")")
-    print(L["  /goblin add <item> - always sell an item"])
-    print(L["  /goblin keep <item> - never sell an item"])
-    print(L["  /goblin remove <item> - take an item off your lists"])
-    print(L["  /goblin list - show your lists in chat"])
-    print(L["  /goblin clear confirm - empty both lists"])
-    print(L["  /goblin welcome - show the welcome window again"])
-    print(L["  /goblin tour - a short tour of your bags and the vendor panel"])
-    print(L["  /goblin debug - details to copy into a bug report"])
-end
-
-local function ListFlags()
-    local sell, keep = {}, {}
-    for itemID, flag in pairs(db.items) do
-        local list = flag and sell or keep
-        list[#list + 1] = ItemLabel(itemID)
+do
+    local function ParseItem(arg)
+        return ItemIDFromLink(arg) or tonumber(arg)
     end
-    if #sell == 0 and #keep == 0 then
-        Print(L["No flagged items."])
-        return
+
+    local function OnOff(value)
+        return value and "|cff00ff00on|r" or "|cffff4040off|r"
     end
-    if #sell > 0 then Print("Auto-sell: %s", table.concat(sell, ", ")) end
-    if #keep > 0 then Print(L["Keep: %s"], table.concat(keep, ", ")) end
-end
 
-SLASH_POCKETGOBLIN1 = "/goblin"
-SLASH_POCKETGOBLIN2 = "/pocketgoblin"
-SlashCmdList.POCKETGOBLIN = function(msg)
-    local cmd, arg = msg:match("^%s*(%S*)%s*(.-)%s*$")
-    cmd = cmd:lower()
+    local function ShowHelp()
+        Print(L["Alt+Right-click an item in your bags to flag it."])
+        print(L["  /goblin - open the Pocket Goblin window"])
+        print(L["  /goblin settings - open the settings"])
+        print(L["  /goblin minimap - show or hide the minimap button"])
+        print(L["  /goblin chat [goblin|plain|summaries|none] - choose how the goblin talks in chat"])
+        print(L["  /goblin profile [name] - show or switch this character's profile"])
+        print(L["  /goblin sell - sell now (vendor must be open)"])
+        print(L["  /goblin sort - stack and sort your bags"])
+        print(L["  /goblin auto - toggle selling when a vendor opens ("] .. OnOff(db.autoSell) .. ")")
+        print(L["  /goblin greys - toggle selling all grey items ("] .. OnOff(db.sellGreys) .. ")")
+        print(L["  /goblin add <item> - always sell an item"])
+        print(L["  /goblin keep <item> - never sell an item"])
+        print(L["  /goblin remove <item> - take an item off your lists"])
+        print(L["  /goblin list - show your lists in chat"])
+        print(L["  /goblin clear confirm - empty both lists"])
+        print(L["  /goblin welcome - show the welcome window again"])
+        print(L["  /goblin tour - a short tour of your bags and the vendor panel"])
+        print(L["  /goblin debug - details to copy into a bug report"])
+    end
 
-    if cmd == "" then
-        ns.ToggleWindow()
-    elseif cmd == "sell" then
-        SellJunk(true)
-    elseif cmd == "sort" then
-        ns.SortBags()
-    elseif cmd == "auto" then
-        db.autoSell = not db.autoSell
-        Print(L["Auto-sell on vendor open: %s"], OnOff(db.autoSell))
-        ns.OnRulesChanged()
-    elseif cmd == "greys" or cmd == "grays" then
-        db.sellGreys = not db.sellGreys
-        Print(L["Sell grey items: %s"], OnOff(db.sellGreys))
-        ns.OnRulesChanged()
-    elseif cmd == "add" or cmd == "keep" or cmd == "remove" then
-        local itemID = ParseItem(arg)
-        if not itemID then
-            Print(L["Usage: /goblin %s <item link or item ID>"], cmd)
+    local function ListFlags()
+        local sell, keep = {}, {}
+        for itemID, flag in pairs(db.items) do
+            local list = flag and sell or keep
+            list[#list + 1] = ItemLabel(itemID)
+        end
+        if #sell == 0 and #keep == 0 then
+            Print(L["No flagged items."])
             return
         end
-        if cmd == "add" then
-            SetFlag(itemID, true)
-        elseif cmd == "keep" then
-            SetFlag(itemID, false)
-        elseif db.items[itemID] == false then
-            Unkeep(itemID)
-        else
-            Unflag(itemID)
-        end
-    elseif cmd == "list" then
-        ListFlags()
-    elseif cmd == "clear" then
-        if arg:lower() == "confirm" then
-            wipe(db.items)
-            wipe(db.addedAt)
+        if #sell > 0 then Print("Auto-sell: %s", table.concat(sell, ", ")) end
+        if #keep > 0 then Print(L["Keep: %s"], table.concat(keep, ", ")) end
+    end
+
+    SLASH_POCKETGOBLIN1 = "/goblin"
+    SLASH_POCKETGOBLIN2 = "/pocketgoblin"
+    SlashCmdList.POCKETGOBLIN = function(msg)
+        local cmd, arg = msg:match("^%s*(%S*)%s*(.-)%s*$")
+        cmd = cmd:lower()
+
+        if cmd == "" then
+            ns.ToggleWindow()
+        elseif cmd == "sell" then
+            SellJunk(true)
+        elseif cmd == "sort" then
+            ns.SortBags()
+        elseif cmd == "auto" then
+            db.autoSell = not db.autoSell
+            Print(L["Auto-sell on vendor open: %s"], OnOff(db.autoSell))
             ns.OnRulesChanged()
-            Print(L["All flags removed."])
-        else
-            Print(L["Type /goblin clear confirm to empty both lists."])
-        end
-    elseif cmd == "minimap" then
-        db.showMinimap = not db.showMinimap
-        Print(L["Minimap button: %s"], OnOff(db.showMinimap))
-        ns.UpdateMinimapButton()
-        RefreshWindow()
-    elseif cmd == "chat" then
-        -- Sets the given style, or moves on to the next one.
-        local order = { "goblin", "plain", "summaries", "none" }
-        local style = arg:lower()
-        if style == "off" then style = "none" end
-        if not tContains(order, style) then
-            local current = 0
-            for i, key in ipairs(order) do
-                if key == db.messages then current = i end
+        elseif cmd == "greys" or cmd == "grays" then
+            db.sellGreys = not db.sellGreys
+            Print(L["Sell grey items: %s"], OnOff(db.sellGreys))
+            ns.OnRulesChanged()
+        elseif cmd == "add" or cmd == "keep" or cmd == "remove" then
+            local itemID = ParseItem(arg)
+            if not itemID then
+                Print(L["Usage: /goblin %s <item link or item ID>"], cmd)
+                return
             end
-            style = order[current % #order + 1]
-        end
-        db.messages = style
-        Print(L["Chat messages: %s"], ns.MessageStyleName(style))
-        RefreshWindow()
-    elseif cmd == "profile" then
-        if arg == "" then
-            Print(L["Profile: %s. Profiles: %s"], ns.GetProfileName(), table.concat(ns.GetProfileNames(), ", "))
-        elseif tContains(ns.GetProfileNames(), arg) then
-            ns.SetProfile(arg)
+            if cmd == "add" then
+                SetFlag(itemID, true)
+            elseif cmd == "keep" then
+                SetFlag(itemID, false)
+            elseif db.items[itemID] == false then
+                Unkeep(itemID)
+            else
+                Unflag(itemID)
+            end
+        elseif cmd == "list" then
+            ListFlags()
+        elseif cmd == "clear" then
+            if arg:lower() == "confirm" then
+                wipe(db.items)
+                wipe(db.addedAt)
+                ns.OnRulesChanged()
+                Print(L["All flags removed."])
+            else
+                Print(L["Type /goblin clear confirm to empty both lists."])
+            end
+        elseif cmd == "minimap" then
+            db.showMinimap = not db.showMinimap
+            Print(L["Minimap button: %s"], OnOff(db.showMinimap))
+            ns.UpdateMinimapButton()
+            RefreshWindow()
+        elseif cmd == "chat" then
+            -- Sets the given style, or moves on to the next one.
+            local order = { "goblin", "plain", "summaries", "none" }
+            local style = arg:lower()
+            if style == "off" then style = "none" end
+            if not tContains(order, style) then
+                local current = 0
+                for i, key in ipairs(order) do
+                    if key == db.messages then current = i end
+                end
+                style = order[current % #order + 1]
+            end
+            db.messages = style
+            Print(L["Chat messages: %s"], ns.MessageStyleName(style))
+            RefreshWindow()
+        elseif cmd == "profile" then
+            if arg == "" then
+                Print(L["Profile: %s. Profiles: %s"], ns.GetProfileName(), table.concat(ns.GetProfileNames(), ", "))
+            elseif tContains(ns.GetProfileNames(), arg) then
+                ns.SetProfile(arg)
+            else
+                Print(L["No profile called %s. Create one on the Profiles page (/goblin)."], arg)
+            end
+        elseif cmd == "settings" then
+            ns.ToggleWindow(true, "settings")
+        elseif cmd == "welcome" then
+            ns.ShowWelcome()
+        elseif cmd == "tour" then
+            ns.StartTour()
+        elseif cmd == "debug" then
+            Debug(arg:lower() == "chat")
         else
-            Print(L["No profile called %s. Create one on the Profiles page (/goblin)."], arg)
+            ShowHelp()
         end
-    elseif cmd == "settings" then
-        ns.ToggleWindow(true, "settings")
-    elseif cmd == "welcome" then
-        ns.ShowWelcome()
-    elseif cmd == "tour" then
-        ns.StartTour()
-    elseif cmd == "debug" then
-        Debug(arg:lower() == "chat")
-    else
-        ShowHelp()
     end
 end
 
@@ -3403,180 +3496,184 @@ end
 -- Other addons that sell junk
 ------------------------------------------------------------------------
 
--- The live profile of an addon that keeps its settings in AceDB, by its saved variable.
-local function AceProfile(saved)
-    for db in pairs(LibStub("AceDB-3.0").db_registry) do
-        if db.sv == saved then return db.profile end
-    end
-end
-
--- With two addons selling at the same vendor, the other one can sell what's on
--- the keep list, and its sales are missing from the history (some don't even
--- reach the buyback tab). For addons with a switch for it, on() reads that
--- switch and option names it; the rest count as selling whenever they're loaded.
-local OTHER_SELLERS = {
-    { addon = "NaowhForever_QoL", name = "Naowh Forever", option = "Auto Sell Junk", on = function()
-        local settings = NaowhForever.QoLSettings
-        return settings.Get("enabled") and settings.Get("sellJunk")
-    end },
-    { addon = "EnhanceQoLVendor", name = "Enhance QoL", option = "Automatically sell all junk items", on = function()
-        local settings = EnhanceQoL.db
-        if settings.sellAllJunk then return true end
-        for _, quality in ipairs({ "Poor", "Common", "Uncommon", "Rare", "Epic" }) do
-            if settings["vendor" .. quality .. "Enable"] then return true end
+-- Used outside the block below.
+local WarnOtherSellers
+do
+    -- The live profile of an addon that keeps its settings in AceDB, by its saved variable.
+    local function AceProfile(saved)
+        for aceDB in pairs(LibStub("AceDB-3.0").db_registry) do
+            if aceDB.sv == saved then return aceDB.profile end
         end
-        return false
-    end },
-    { addon = "EllesmereUIQoL", name = "EllesmereUI", option = "Auto Sell Junk", on = function()
-        return EllesmereUIDB == nil or EllesmereUIDB.autoSellJunk ~= false -- on unless turned off
-    end },
-    { addon = "Leatrix_Plus", name = "Leatrix Plus", option = "Sell junk automatically", on = function()
-        return LeaPlusDB.AutoSellJunk == "On"
-    end },
-    { addon = "RXPGuides", name = "RestedXP Guides", option = "Auto Sell Junk", on = function()
-        local profile = LibStub("AceAddon-3.0"):GetAddon("RXPGuides").settings.profile
-        return profile.enableInventoryManager and profile.autoSellJunk
-    end },
-    { addon = "CheapUpgrades", name = "Cheap Upgrades", option = "Sell grey items automatically", on = function()
-        return CheapUpgrades.db.autoJunk
-    end },
-    { addon = "OneForAll", name = "OneForAll", option = "Sell junk", on = function()
-        return OneForAllDB.qol.sellJunk -- unset until it's turned on
-    end },
-    { addon = "ElvUI", name = "ElvUI", on = function() return ElvUI[1].db.general.vendorGrays end },
-    { addon = "ForeverForge", name = "ForeverForge", option = "Sell junk", on = function()
-        return ForeverForge.Config:GetStore("core"):Get("auto.sellJunk", true)
-    end },
-    { addon = "MelloUI", name = "MelloUI", option = "Auto Sell Junk", on = function()
-        return MelloUI:IsModuleEnabled("Vendor") and MelloUI:GetModuleDB("Vendor").autoSell
-    end },
-    { addon = "ForeverPlusPlus", name = "ForeverPlusPlus", option = "Auto Sell Junk", on = function()
-        local profile = ForeverPlusPlusCharDB.profile -- nil on the Default profile
-        local root = profile and ForeverPlusPlusDB.profiles[profile] or ForeverPlusPlusDB
-        local vendors = root.settings.Vendors -- only what the player changed; selling starts off
-        return vendors and vendors.enabled ~= false and vendors.sellJunk
-    end },
-    { addon = "XE", name = "XE QoL", option = "Sell greys at vendors", on = function()
-        return XEDB.modules.BagRules ~= false and XEDB.mod.Bags.autoSellJunk
-    end },
-    { addon = "WoWBoxer", name = "WoWBoxer", option = "Sell junk", on = function()
-        local auto = WoWBoxerDB.settings.auto
-        return auto and auto.sell
-    end },
-    { addon = "OpenXP", name = "OpenXP", option = "Sell junk", on = function()
-        return OpenXPDB.settings.autoSellJunk ~= false -- on unless turned off
-    end },
-    { addon = "QoL", name = "Quality of Life", option = "Sell junk automatically", on = function()
-        local options = QoLDB.options
-        return not options or options.sellJunk ~= false -- on unless turned off
-    end },
-    { addon = "SpartanUI", name = "SpartanUI", option = "Auto sell", on = function()
-        local settings = SUI:GetModule("AutoSell").CurrentSettings
-        return SUI:IsModuleEnabled("AutoSell")
-            and (settings.Gray or settings.White or settings.Green or settings.Blue or settings.Purple)
-    end },
-    { addon = "GW2_UI", name = "GW2 UI", option = "Sell Junk Automatically", on = function()
-        return GW2_ADDON.settings.bags.vendorGrays
-    end },
-    { addon = "ConsolePort", name = "ConsolePort", option = "Auto-Sell Junk", on = function()
-        return ConsolePort:GetData()("autoSellJunk")
-    end },
-    { addon = "MagicEraser", name = "Magic Eraser", option = "Enable Auto-Vend", on = function()
-        return AceProfile(MagicEraserDB).autoVendEnabled
-    end },
-    { addon = "AutoSellGrey", name = "AutoSellGrey", option = "Enable Auto Sell Grey Items", on = function()
-        return AutoSellGreySettings.enabled
-    end },
-    { addon = "ForeverJunk", name = "Forever Simple Junk", option = "Sell junk", on = function()
-        local character = ForeverJunkCharacter
-        return (character.ownOptions and character.options or ForeverJunkGlobal.options).autoSell
-    end },
-    { addon = "AutoForever", name = "Auto Forever", option = "Auto Sell Junk", on = function()
-        return AutoForeverDB.sellJunk
-    end },
-    { addon = "JunkSellerForever", name = "Junk Seller Forever", option = "Automatically Sell Junk", on = function()
-        return JunkSellerForeverDB.autoSell
-    end },
-    { addon = "KedgesJunkSeller", name = "Junk Seller: Auto-Sell Greys",
-        option = "Sell junk automatically when you open a merchant", on = function()
-        return KedgesJunkSellerDB.auto
-    end },
-    { addon = "AutoSellJunkAndRepairForever", name = "Auto Sell Junk and Repair Forever",
-        option = "Automatically sell poor-quality items", on = function()
-        return AutoSellJunkDB.autoSell
-    end },
-    { addon = "Scrap", name = "Scrap", option = "Automatically Sell", on = function()
-        return Scrap_Sets.sell
-    end },
-    { addon = "Dejunk", name = "Dejunk", option = "Auto Sell", on = function()
-        local profiles = __DEJUNK_ADDON_V3_SAVED_VARIABLES__.profiles
-        local id = profiles.characterMap[GetUnitName("player")] or "DEFAULT_PROFILE"
-        return profiles.profileMap[id].settings.autoSell
-    end },
-    { addon = "Peddler", name = "Peddler" },
-    { addon = "AutoVendor", name = "AutoVendor" },
-    { addon = "Vendor", name = "Vendor", option = "Auto-Sell", on = function()
-        return Vendor_Profiles[Vendor_ActiveProfile].autosell
-    end },
-    { addon = "SellJunk", name = "SellJunk" },
-}
+    end
 
--- The loaded addons that will sell junk at the next vendor, as OTHER_SELLERS entries.
-function ns.OtherJunkSellers()
-    local found = {}
-    if not (C_AddOns and C_AddOns.IsAddOnLoaded) then return found end
-    for _, seller in ipairs(OTHER_SELLERS) do
-        if C_AddOns.IsAddOnLoaded(seller.addon) then
-            local selling = true
-            if seller.on then
-                -- If the addon has moved its settings, warn rather than stay quiet.
-                local ok, on = pcall(seller.on)
-                selling = not ok or on and true or false
+    -- With two addons selling at the same vendor, the other one can sell what's on
+    -- the keep list, and its sales are missing from the history (some don't even
+    -- reach the buyback tab). For addons with a switch for it, on() reads that
+    -- switch and option names it; the rest count as selling whenever they're loaded.
+    local OTHER_SELLERS = {
+        { addon = "NaowhForever_QoL", name = "Naowh Forever", option = "Auto Sell Junk", on = function()
+            local settings = NaowhForever.QoLSettings
+            return settings.Get("enabled") and settings.Get("sellJunk")
+        end },
+        { addon = "EnhanceQoLVendor", name = "Enhance QoL", option = "Automatically sell all junk items", on = function()
+            local settings = EnhanceQoL.db
+            if settings.sellAllJunk then return true end
+            for _, quality in ipairs({ "Poor", "Common", "Uncommon", "Rare", "Epic" }) do
+                if settings["vendor" .. quality .. "Enable"] then return true end
             end
-            if selling then found[#found + 1] = seller end
-        end
-    end
-    return found
-end
+            return false
+        end },
+        { addon = "EllesmereUIQoL", name = "EllesmereUI", option = "Auto Sell Junk", on = function()
+            return EllesmereUIDB == nil or EllesmereUIDB.autoSellJunk ~= false -- on unless turned off
+        end },
+        { addon = "Leatrix_Plus", name = "Leatrix Plus", option = "Sell junk automatically", on = function()
+            return LeaPlusDB.AutoSellJunk == "On"
+        end },
+        { addon = "RXPGuides", name = "RestedXP Guides", option = "Auto Sell Junk", on = function()
+            local profile = LibStub("AceAddon-3.0"):GetAddon("RXPGuides").settings.profile
+            return profile.enableInventoryManager and profile.autoSellJunk
+        end },
+        { addon = "CheapUpgrades", name = "Cheap Upgrades", option = "Sell grey items automatically", on = function()
+            return CheapUpgrades.db.autoJunk
+        end },
+        { addon = "OneForAll", name = "OneForAll", option = "Sell junk", on = function()
+            return OneForAllDB.qol.sellJunk -- unset until it's turned on
+        end },
+        { addon = "ElvUI", name = "ElvUI", on = function() return ElvUI[1].db.general.vendorGrays end },
+        { addon = "ForeverForge", name = "ForeverForge", option = "Sell junk", on = function()
+            return ForeverForge.Config:GetStore("core"):Get("auto.sellJunk", true)
+        end },
+        { addon = "MelloUI", name = "MelloUI", option = "Auto Sell Junk", on = function()
+            return MelloUI:IsModuleEnabled("Vendor") and MelloUI:GetModuleDB("Vendor").autoSell
+        end },
+        { addon = "ForeverPlusPlus", name = "ForeverPlusPlus", option = "Auto Sell Junk", on = function()
+            local profile = ForeverPlusPlusCharDB.profile -- nil on the Default profile
+            local root = profile and ForeverPlusPlusDB.profiles[profile] or ForeverPlusPlusDB
+            local vendors = root.settings.Vendors -- only what the player changed; selling starts off
+            return vendors and vendors.enabled ~= false and vendors.sellJunk
+        end },
+        { addon = "XE", name = "XE QoL", option = "Sell greys at vendors", on = function()
+            return XEDB.modules.BagRules ~= false and XEDB.mod.Bags.autoSellJunk
+        end },
+        { addon = "WoWBoxer", name = "WoWBoxer", option = "Sell junk", on = function()
+            local auto = WoWBoxerDB.settings.auto
+            return auto and auto.sell
+        end },
+        { addon = "OpenXP", name = "OpenXP", option = "Sell junk", on = function()
+            return OpenXPDB.settings.autoSellJunk ~= false -- on unless turned off
+        end },
+        { addon = "QoL", name = "Quality of Life", option = "Sell junk automatically", on = function()
+            local options = QoLDB.options
+            return not options or options.sellJunk ~= false -- on unless turned off
+        end },
+        { addon = "SpartanUI", name = "SpartanUI", option = "Auto sell", on = function()
+            local settings = SUI:GetModule("AutoSell").CurrentSettings
+            return SUI:IsModuleEnabled("AutoSell")
+                and (settings.Gray or settings.White or settings.Green or settings.Blue or settings.Purple)
+        end },
+        { addon = "GW2_UI", name = "GW2 UI", option = "Sell Junk Automatically", on = function()
+            return GW2_ADDON.settings.bags.vendorGrays
+        end },
+        { addon = "ConsolePort", name = "ConsolePort", option = "Auto-Sell Junk", on = function()
+            return ConsolePort:GetData()("autoSellJunk")
+        end },
+        { addon = "MagicEraser", name = "Magic Eraser", option = "Enable Auto-Vend", on = function()
+            return AceProfile(MagicEraserDB).autoVendEnabled
+        end },
+        { addon = "AutoSellGrey", name = "AutoSellGrey", option = "Enable Auto Sell Grey Items", on = function()
+            return AutoSellGreySettings.enabled
+        end },
+        { addon = "ForeverJunk", name = "Forever Simple Junk", option = "Sell junk", on = function()
+            local character = ForeverJunkCharacter
+            return (character.ownOptions and character.options or ForeverJunkGlobal.options).autoSell
+        end },
+        { addon = "AutoForever", name = "Auto Forever", option = "Auto Sell Junk", on = function()
+            return AutoForeverDB.sellJunk
+        end },
+        { addon = "JunkSellerForever", name = "Junk Seller Forever", option = "Automatically Sell Junk", on = function()
+            return JunkSellerForeverDB.autoSell
+        end },
+        { addon = "KedgesJunkSeller", name = "Junk Seller: Auto-Sell Greys",
+            option = "Sell junk automatically when you open a merchant", on = function()
+            return KedgesJunkSellerDB.auto
+        end },
+        { addon = "AutoSellJunkAndRepairForever", name = "Auto Sell Junk and Repair Forever",
+            option = "Automatically sell poor-quality items", on = function()
+            return AutoSellJunkDB.autoSell
+        end },
+        { addon = "Scrap", name = "Scrap", option = "Automatically Sell", on = function()
+            return Scrap_Sets.sell
+        end },
+        { addon = "Dejunk", name = "Dejunk", option = "Auto Sell", on = function()
+            local profiles = __DEJUNK_ADDON_V3_SAVED_VARIABLES__.profiles
+            local id = profiles.characterMap[GetUnitName("player")] or "DEFAULT_PROFILE"
+            return profiles.profileMap[id].settings.autoSell
+        end },
+        { addon = "Peddler", name = "Peddler" },
+        { addon = "AutoVendor", name = "AutoVendor" },
+        { addon = "Vendor", name = "Vendor", option = "Auto-Sell", on = function()
+            return Vendor_Profiles[Vendor_ActiveProfile].autosell
+        end },
+        { addon = "SellJunk", name = "SellJunk" },
+    }
 
--- The other sellers worth a warning: none while Pocket Goblin doesn't sell on
--- its own or the warning is turned off.
-function ns.ConflictingSellers()
-    if not (db.autoSell and db.warnOtherSellers) then return {} end
-    return ns.OtherJunkSellers()
-end
-
-ns.OTHER_SELLERS_PROBLEM = L["While another addon sells junk too, Pocket Goblin can't keep your keep list safe, and some sales won't show in your history or the buyback tab."]
-
--- What to do about it: turn off the other addon's selling, not Pocket Goblin's.
-function ns.OtherSellersAdvice(count)
-    return count == 1
-        and L["Turn off junk selling in that addon, or Pocket Goblin may not work correctly."]
-        or L["Turn off junk selling in those addons, or Pocket Goblin may not work correctly."]
-end
-
--- The vendor panel shows the warning at every vendor. With the panel off, chat
--- says it once a session, and again if the other addon's selling is turned off
--- and later back on.
-local otherSellersWarned = false
-local function WarnOtherSellers()
-    local sellers = ns.ConflictingSellers()
-    if #sellers == 0 then
-        otherSellersWarned = false
-        return
-    end
-    if otherSellersWarned or db.merchantPanel or db.messages == "none" then return end
-    otherSellersWarned = true
-    C_Timer.After(1, function() -- after the sale messages
-        for _, seller in ipairs(sellers) do
-            if seller.option then
-                Print(L["%s also sells junk at vendors (its \"%s\" option)."], seller.name, seller.option)
-            else
-                Print(L["%s also sells junk at vendors."], seller.name)
+    -- The loaded addons that will sell junk at the next vendor, as OTHER_SELLERS entries.
+    function ns.OtherJunkSellers()
+        local found = {}
+        if not (C_AddOns and C_AddOns.IsAddOnLoaded) then return found end
+        for _, seller in ipairs(OTHER_SELLERS) do
+            if C_AddOns.IsAddOnLoaded(seller.addon) then
+                local selling = true
+                if seller.on then
+                    -- If the addon has moved its settings, warn rather than stay quiet.
+                    local ok, on = pcall(seller.on)
+                    selling = not ok or on and true or false
+                end
+                if selling then found[#found + 1] = seller end
             end
         end
-        Print(ns.OTHER_SELLERS_PROBLEM .. " " .. ns.OtherSellersAdvice(#sellers))
-    end)
+        return found
+    end
+
+    -- The other sellers worth a warning: none while Pocket Goblin doesn't sell on
+    -- its own or the warning is turned off.
+    function ns.ConflictingSellers()
+        if not (db.autoSell and db.warnOtherSellers) then return {} end
+        return ns.OtherJunkSellers()
+    end
+
+    ns.OTHER_SELLERS_PROBLEM = L["While another addon sells junk too, Pocket Goblin can't keep your keep list safe, and some sales won't show in your history or the buyback tab."]
+
+    -- What to do about it: turn off the other addon's selling, not Pocket Goblin's.
+    function ns.OtherSellersAdvice(count)
+        return count == 1
+            and L["Turn off junk selling in that addon, or Pocket Goblin may not work correctly."]
+            or L["Turn off junk selling in those addons, or Pocket Goblin may not work correctly."]
+    end
+
+    -- The vendor panel shows the warning at every vendor. With the panel off, chat
+    -- says it once a session, and again if the other addon's selling is turned off
+    -- and later back on.
+    local otherSellersWarned = false
+    function WarnOtherSellers()
+        local sellers = ns.ConflictingSellers()
+        if #sellers == 0 then
+            otherSellersWarned = false
+            return
+        end
+        if otherSellersWarned or db.merchantPanel or db.messages == "none" then return end
+        otherSellersWarned = true
+        C_Timer.After(1, function() -- after the sale messages
+            for _, seller in ipairs(sellers) do
+                if seller.option then
+                    Print(L["%s also sells junk at vendors (its \"%s\" option)."], seller.name, seller.option)
+                else
+                    Print(L["%s also sells junk at vendors."], seller.name)
+                end
+            end
+            Print(ns.OTHER_SELLERS_PROBLEM .. " " .. ns.OtherSellersAdvice(#sellers))
+        end)
+    end
 end
 
 ------------------------------------------------------------------------
@@ -3701,9 +3798,11 @@ frame:SetScript("OnEvent", function(_, event, arg1)
     elseif event == "PLAYER_LOGOUT" then
         RecordWorn() -- so gear worn all session counts until now
     elseif event == "SPELLS_CHANGED" then
-        -- Learning (or unlearning) Enchanting changes what the disenchant rule keeps.
+        -- Learning (or unlearning) Enchanting changes what the disenchant
+        -- rule keeps, and any profession which recipes you can use.
         local knows = KnowsDisenchant()
-        if knows ~= knewDisenchant then
+        local professionsChanged = Recipes.ProfessionsChanged()
+        if knows ~= knewDisenchant or professionsChanged then
             knewDisenchant = knows
             ns.OnRulesChanged()
         end

@@ -13,6 +13,14 @@ local L = ns.L
 -- a dot.
 ns.WHATS_NEW = {
     {
+        version = "1.17.0",
+        chat = L["warriors and rogues sell drinks, which they can't use"],
+        points = {
+            { text = L["Sell outgrown food and drink also sells every drink on warriors and rogues, since they don't use mana. Food, food-and-drink combos and buff food are kept as before."],
+                page = "rules", setting = "sellOldFood" },
+        },
+    },
+    {
         version = "1.16.0",
         chat = L["soulbound recipes for a profession you don't have can be sold"],
         points = {

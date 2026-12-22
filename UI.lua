@@ -1926,8 +1926,8 @@ local function BuildRulesPage(page)
 
         card, finish = addCard(L["Food and drink"])
         AddRow(card, L["Sell outgrown food and drink"],
-            L["Lower-level food or drink once you carry a better kind you can use. Buff food and conjured items "
-                .. "don't count."],
+            L["Lower-level food or drink once you carry a better kind you can use. Buff food doesn't count, "
+                .. "and conjured items only count for mages."],
             SettingToggle("sellOldFood", ns.OnRulesChanged))
         AddDependentRow(card, "sellOldFood", L["Only with at least"],
             L["Carry this many of the better kind first, so one lucky drop doesn't sell your supply."],

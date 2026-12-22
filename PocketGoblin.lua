@@ -810,8 +810,9 @@ local function SpellName(spellID)
     return GetSpellInfo and GetSpellInfo(spellID)
 end
 
--- Conjured food and water vanish when you log out, so they never count as
--- better than food you'd keep. Recognised by the game's "Conjured Item"
+-- Conjured food and water vanish when you log out, so for most classes they
+-- never count as better than food you'd keep. Mages can always conjure more,
+-- so theirs do (see UpdateBestFood). Recognised by the game's "Conjured Item"
 -- tooltip line.
 local conjured = {} -- [itemID] = true/false (cached)
 
@@ -864,17 +865,28 @@ end
 
 -- Finds the best food and drink in the bags: the highest required level
 -- you can use, counting only kinds you carry at least oldFoodMinBetter of.
--- Conjured items (and anything without a vendor price) don't count.
+-- Conjured items don't count, except a mage's, and nor does anything else
+-- without a vendor price. Conjured items are never sold themselves (see
+-- RuleReason).
 local function UpdateBestFood()
     wipe(bestFood)
     if not db or not db.sellOldFood then return end
     local playerLevel = UnitLevel("player")
+    local mage = select(2, UnitClass("player")) == "MAGE"
     local carried = { food = {}, drink = {} } -- [kind][required level] = count
     for bag = 0, LAST_BAG do
         for slot = 1, C_Container.GetContainerNumSlots(bag) do
             local info = C_Container.GetContainerItemInfo(bag, slot)
-            local kind = info and not info.hasNoValue and FoodKind(info.itemID)
-            if kind and not IsConjured(info.itemID) then
+            local kind = info and FoodKind(info.itemID)
+            local counts = false
+            if kind then
+                if IsConjured(info.itemID) then
+                    counts = mage
+                else
+                    counts = not info.hasNoValue
+                end
+            end
+            if counts then
                 local level = select(5, C_Item.GetItemInfo(info.itemID)) or 0
                 if level <= playerLevel then
                     carried[kind][level] = (carried[kind][level] or 0) + (info.stackCount or 1)

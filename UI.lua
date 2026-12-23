@@ -1938,8 +1938,9 @@ do
             card, finish = addCard(L["Food and drink"])
             AddRow(card, L["Sell outgrown food and drink"],
                 L["Lower-level food or drink once you carry a better kind you can use. Buff food doesn't count, "
-                    .. "and conjured items only count for mages."],
+                    .. "and conjured items only count for mages. Warriors and rogues sell every drink: they don't use mana."],
                 SettingToggle("sellOldFood", ns.OnRulesChanged))
+            NewsDot(card, "sellOldFood")
             AddDependentRow(card, "sellOldFood", L["Only with at least"],
                 L["Carry this many of the better kind first, so one lucky drop doesn't sell your supply."],
                 function(parent)
@@ -2602,6 +2603,7 @@ do
             whiteGear = { L["White gear"], L["White weapons and armor, from the level you choose."] },
             cheap = { L["Cheap white items"], L["White items worth less than the limit you set."] },
             oldFood = { L["Old food & drink"], L["Food and drink you've outgrown: you carry better."] },
+            noMana = { L["Drinks you can't use"], L["Drinks on a warrior or rogue, which don't use mana."] },
             unusable = { L["Unusable gear"], L["Gear your class can never use, like plate on a mage: white gear, and soulbound gear."] },
             outgrown = { L["Outgrown gear"], L["Soulbound gear far below your level: its required level, or its "
                 .. "item level when it has none."] },
@@ -4474,7 +4476,9 @@ do
         if db.sellWhiteGear then
             sells[#sells + 1] = (L["White weapons and armor, from level %d"]):format(db.whiteGearLevel)
         end
-        if db.sellOldFood then sells[#sells + 1] = L["Food and drink you've outgrown"] end
+        if db.sellOldFood then
+            sells[#sells + 1] = ns.HasNoMana() and L["Food you've outgrown, and every drink"] or L["Food and drink you've outgrown"]
+        end
         if db.sellCheapWhites then
             sells[#sells + 1] = L["White items worth less than "] .. GetMoneyString(db.cheapWhiteLimit, true)
         end

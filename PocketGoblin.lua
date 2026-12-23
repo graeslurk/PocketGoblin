@@ -883,6 +883,12 @@ do
     local FOOD_SPELL, DRINK_SPELL = 433, 430 -- the basic "Food" and "Drink" effects
 
     local foodKinds = {} -- [itemID] = "food" | "drink" | false (cached)
+    -- Classes without mana, for whom every drink is junk. Hunters, paladins
+    -- and druids use mana too.
+    local NO_MANA = { WARRIOR = true, ROGUE = true }
+    function ns.HasNoMana()
+        return NO_MANA[select(2, UnitClass("player"))] == true
+    end
     bestFood = {}  -- [kind] = highest required level you carry enough of and can use
 
     local function SpellName(spellID)
@@ -989,6 +995,7 @@ do
         grey = L["grey item"],
         whiteGear = L["white gear"],
         oldFood = L["you have better"],
+        noMana = L["your class doesn't use mana"],
         cheap = L["cheap white item"],
         unusable = L["your class can't use it"],
         outgrown = L["you've outgrown it"],
@@ -1022,7 +1029,12 @@ do
             if not CanClassUse(classID, subClassID) then return "unusable" end
         end
 
+        -- Drinks only restore mana, so warriors and rogues have no use for
+        -- them. Food-and-drink combos and buff food aren't drinks here.
         local foodKind = FoodKind(itemID)
+        if foodKind == "drink" and db.sellOldFood and ns.HasNoMana() then
+            return "noMana"
+        end
         if foodKind and db.sellOldFood and bestFood[foodKind] then
             local level = select(5, C_Item.GetItemInfo(itemID)) or 0
             if level < bestFood[foodKind] then return "oldFood" end

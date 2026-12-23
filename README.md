@@ -9,7 +9,7 @@ You decide, with simple rules (all can be turned off):
 
 - **Grey items**
 - **White weapons and armor** once you're past the starting levels (from level 10 by default)
-- **Food and drink you've outgrown** when you carry enough of something better
+- **Food and drink you've outgrown** when you carry enough of something better, and every drink on warriors and rogues, which don't use mana
 - **Cheap white items** below a price you choose (off by default; never class reagents or profession tools)
 - **Soulbound gear you can't use**: gear your class can never wear, and mail or plate before you learn it at 40 (off by default)
 - **Soulbound gear you've outgrown**, including mail or plate you'd outgrow before you learn to wear it at 40 (off by default)

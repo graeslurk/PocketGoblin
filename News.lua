@@ -13,6 +13,16 @@ local L = ns.L
 -- a dot.
 ns.WHATS_NEW = {
     {
+        version = "1.18.0",
+        chat = L["Pocket Goblin in Controller Forever's bags, and the bag buttons work with a gamepad"],
+        points = {
+            { text = L["Controller Forever's bags show Pocket Goblin's icons. Y on an item changes whether it's sold or destroys junk, and Start has Open Containers and Destroy Cheapest Junk."],
+                page = "bags" },
+            { text = L["In the game's gamepad mode, up from the top row of the bags reaches the sort, destroy and open buttons, and A presses them. The destroy question takes A, B and Y."],
+                page = "bags" },
+        },
+    },
+    {
         version = "1.17.0",
         chat = L["warriors and rogues sell drinks, which they can't use"],
         points = {

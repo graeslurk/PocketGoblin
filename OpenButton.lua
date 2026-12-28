@@ -182,11 +182,13 @@ function ns.UpdateOpenButtons()
     end
     if ns.SyncEllesmereHeader then ns.SyncEllesmereHeader() end
     if ns.SyncBagnon then ns.SyncBagnon() end
+    ns.UpdateGamepadNavigation() -- the button may have shown or hidden
 end
 
 function ns.SetupOpenButtons()
     button = CreateOpenButton(20)
     button:Hide()
+    ns.HideFromGamepadNavigation(button, true) -- reachable from the top row (Gamepad.lua)
     for _, frame in ipairs({ ContainerFrameCombinedBags, ContainerFrame1 }) do
         if frame then
             -- After the trash can has placed itself.

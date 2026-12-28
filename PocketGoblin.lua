@@ -1599,6 +1599,8 @@ do
         ns.DebugDestroyButtons(add)
         if ns.DebugMakeRoom then ns.DebugMakeRoom(add) end
         if ns.DebugSortButton then ns.DebugSortButton(add) else add("Sort button: BagSort.lua not loaded") end
+        if ns.DebugGamepad then ns.DebugGamepad(add) end
+        if ns.DebugControllerForever then ns.DebugControllerForever(add) end
         add("Upgrades judged by %s; arrow %s (needs Pawn), keep rule %s.", ns.UpgradeSource(),
             db.upgradeIcon and "on" or "off", db.protectUpgrades and "on" or "off")
         add("Disenchant: %s, keep rule %s.", KnowsDisenchant() and "known" or "not known",
@@ -1650,6 +1652,7 @@ function ns.OnRulesChanged()
     UpdateBestFood()
     RefreshOverlays()
     if ns.RefreshEllesmere then ns.RefreshEllesmere() end
+    if ns.RefreshControllerForever then ns.RefreshControllerForever() end
     RefreshWindow()
     if ns.UpdateDestroyButtons then ns.UpdateDestroyButtons() end
     if ns.UpdateMerchantPanel then ns.UpdateMerchantPanel() end
@@ -2812,27 +2815,36 @@ end
 -- where takesBag(bag) is true, by default ordinary bags: destroying it is
 -- for room, and a slot freed in the reagent bag or a herb bag takes only
 -- reagents or herbs.
+-- The junk in one bag slot as something to destroy ({ bag, slot, itemID,
+-- link, icon, count, price, value }, for DestroyItem), or nil if it isn't
+-- junk that sells without asking; nil, true if it's junk worth more than the
+-- destroy limit.
+function ns.JunkTarget(bag, slot)
+    local info = C_Container.GetContainerItemInfo(bag, slot)
+    local reason = info and info.itemID and not info.isLocked and JunkReason(info, bag, slot)
+    if not reason or AsksFirst(info, reason) then return nil end
+    local price = (not info.hasNoValue and select(11, C_Item.GetItemInfo(info.itemID))) or 0
+    local count = info.stackCount or 1
+    local value = price * count
+    if db.destroyProtect and value > db.destroyLimit then return nil, true end
+    return {
+        bag = bag, slot = slot, itemID = info.itemID, link = info.hyperlink,
+        icon = info.iconFileID, count = count, price = price, value = value,
+    }
+end
+
 function ns.FindCheapestJunk(takesBag)
     takesBag = takesBag or ns.IsOrdinaryBag
     local best, protected, destroyable = nil, 0, 0
     for bag = 0, LAST_BAG do
         for slot = 1, takesBag(bag) and C_Container.GetContainerNumSlots(bag) or 0 do
-            local info = C_Container.GetContainerItemInfo(bag, slot)
-            local reason = info and info.itemID and not info.isLocked and JunkReason(info, bag, slot)
-            if reason and not AsksFirst(info, reason) then
-                local price = (not info.hasNoValue and select(11, C_Item.GetItemInfo(info.itemID))) or 0
-                local count = info.stackCount or 1
-                local value = price * count
-                if db.destroyProtect and value > db.destroyLimit then
-                    protected = protected + 1
-                else
-                    destroyable = destroyable + 1
-                    if not best or value < best.value or (value == best.value and price < best.price) then
-                        best = {
-                            bag = bag, slot = slot, itemID = info.itemID, link = info.hyperlink,
-                            icon = info.iconFileID, count = count, price = price, value = value,
-                        }
-                    end
+            local target, overLimit = ns.JunkTarget(bag, slot)
+            if overLimit then
+                protected = protected + 1
+            elseif target then
+                destroyable = destroyable + 1
+                if not best or target.value < best.value or (target.value == best.value and target.price < best.price) then
+                    best = target
                 end
             end
         end

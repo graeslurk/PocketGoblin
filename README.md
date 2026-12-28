@@ -53,11 +53,13 @@ None of these are destroyed by the trash can or Make room either.
 ## In your bags
 
 - **Alt+Right-click** any item to put it on the auto-sell list or the keep list
-- **Coin and lock icons** on junk and kept items, a green **upgrade arrow** on better gear (with Pawn) and a violet **Disenchant icon** on gear worth more disenchanted than sold, in the default bags, Baganator, Bagnon and EllesmereUI's bags, plus **equipment set icons** in the default bags, Bagnon and EllesmereUI's. The settings show how each icon looks on one of your items
+- **Coin and lock icons** on junk and kept items, a green **upgrade arrow** on better gear (with Pawn) and a violet **Disenchant icon** on gear worth more disenchanted than sold, in the default bags, Baganator, Bagnon, EllesmereUI's bags and Controller Forever's bags, plus **equipment set icons** in the default bags, Bagnon and EllesmereUI's. The settings show how each icon looks on one of your items
 - **Trash can** for when no vendor is near: destroys your cheapest junk, with a confirmation and a value limit for the whole stack. Also on a hotkey
 - **Make room** when your loot doesn't fit: a button on the loot window destroys your cheapest junk and loots, in one click
 - **Open containers**: a button (and a hotkey) opens clams, sacks of loot and other containers, one per click
 - The trash can and the open button sit on the default bags, Baganator, Bagnon and EllesmereUI's bags
+- **Controller Forever's bags**: Y on an item changes whether it's sold, or destroys it if it's junk. Start's options have Open Containers and Destroy Cheapest Junk
+- **Gamepad mode**: with the game's own gamepad mode, the sort, destroy and open buttons can be reached from the bags and pressed with A, and the destroy question takes A, B and Y
 - **Sort button** on the default bags: stacks and sorts everything, with junk last
 - **Bag space warning** when your bags are nearly full
 - **Hotkeys** in the game's Key Bindings (Pocket Goblin): put the item under your mouse on the auto-sell or keep list, or destroy the cheapest junk. Pressing a key again leaves the item where it is, so a quick tap is always safe

@@ -24,6 +24,8 @@ OpenButton.lua
 Ellesmere.lua
 Bagnon.lua
 BagSort.lua
+Gamepad.lua
+ControllerForever.lua
 MerchantPanel.lua
 News.lua
 Tour.lua

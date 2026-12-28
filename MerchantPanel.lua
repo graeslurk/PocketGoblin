@@ -24,6 +24,7 @@ local panel
 local rows = {}
 local askRows = {}
 local WARNING_COLOR = { 1, 0.6, 0.25, 1 }
+local BORDER_COLOR = { 0.17, 0.17, 0.19, 1 }
 local dismissed = false -- closed with the X for this vendor visit
 
 local function QualityColor(quality)
@@ -172,7 +173,7 @@ local function CreatePanel()
         edgeSize = 1,
     })
     panel:SetBackdropColor(0.047, 0.05, 0.058, 0.97)
-    panel:SetBackdropBorderColor(0.17, 0.17, 0.19, 1)
+    panel:SetBackdropBorderColor(BORDER_COLOR[1], BORDER_COLOR[2], BORDER_COLOR[3], 1)
     panel:EnableMouse(true)
     panel:Hide()
     panel:SetScript("OnShow", function() if ns.OnVendorPanelShown then ns.OnVendorPanelShown() end end)
@@ -359,6 +360,20 @@ local function CreatePanel()
     panel.visitTotal = UI.Text(panel, 13, C.text)
     panel.visitTotal:SetPoint("BOTTOMRIGHT", -14, 12)
     panel.visitTotal:SetJustifyH("RIGHT")
+
+    -- In gamepad mode, a window of its own (Gamepad.lua). The cursor starts
+    -- on the first thing there is to do; the border turns gold while it's on.
+    ns.AddGamepadPanel(panel, MerchantFrame, function()
+        if panel.sell:IsEnabled() then return panel.sell end
+        for _, row in ipairs(askRows) do
+            if row:IsVisible() then return row.sell end
+        end
+        if panel.suggest:IsVisible() then return panel.suggest.yes end
+        if rows[1] and rows[1]:IsVisible() then return rows[1].buy end
+    end, function(focused)
+        local color = focused and C.gold or BORDER_COLOR
+        panel:SetBackdropBorderColor(color[1], color[2], color[3], 1)
+    end)
 end
 
 -- Shows the panel while a vendor is open (unless it's turned off or was
@@ -513,4 +528,5 @@ function ns.UpdateMerchantPanel()
     local listHeight = #items > 0 and (SECTION_HEIGHT + #items * ROW_HEIGHT) or 0
     panel:SetHeight(y - SECTION_HEIGHT + listHeight + FOOTER_HEIGHT + 4)
     panel:Show()
+    ns.RefreshGamepadPanel(panel)
 end

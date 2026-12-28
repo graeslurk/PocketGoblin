@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.19.0
+
+New:
+- **The vendor panel with a gamepad**: in the game's gamepad mode, the vendor panel is a window of its own, like the vendor and the bags. RT moves onto it and LT back, with the controller's icons under the window next in line. The D-pad moves between its buttons, A presses them and B goes back to the vendor. The cursor starts on *Sell junk*, or the first thing there is to do, and the panel's border turns gold while it's on. Right at the edge of the vendor's items turns the page again, instead of jumping onto the panel
+
 ## 1.18.0
 
 New:

@@ -13,6 +13,14 @@ local L = ns.L
 -- a dot.
 ns.WHATS_NEW = {
     {
+        version = "1.19.0",
+        chat = L["the vendor panel works with a gamepad"],
+        points = {
+            { text = L["In the game's gamepad mode, RT moves from the vendor to Pocket Goblin's panel, A presses its buttons and B goes back. Right at the edge of the vendor's items turns the page again."],
+                page = "vendor" },
+        },
+    },
+    {
         version = "1.18.0",
         chat = L["Pocket Goblin in Controller Forever's bags, and the bag buttons work with a gamepad"],
         points = {

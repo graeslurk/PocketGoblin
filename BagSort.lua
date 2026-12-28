@@ -350,6 +350,7 @@ end
 function ns.SetupSortButton()
     button = CreateFrame("Button", nil, UIParent)
     ns.sortButton = button -- the destroy button sits to its left
+    ns.HideFromGamepadNavigation(button, true) -- reachable from the top row (Gamepad.lua)
     button:SetSize(20, 20)
     button:Hide()
     button.icon = ns.UI.Icon(button, "icon-sort", 18, BLIZZARD_GOLD)
@@ -379,6 +380,7 @@ function ns.UpdateSortButtons()
     if not button then return end
     Place()
     PaintButton()
+    ns.UpdateGamepadNavigation()
 end
 
 -- A line for /goblin debug about the sort button.

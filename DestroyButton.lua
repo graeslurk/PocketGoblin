@@ -187,6 +187,7 @@ end
 local function AttachToDefaultBags()
     local button = CreateDestroyButton(UIParent, 20, true)
     button:Hide()
+    ns.HideFromGamepadNavigation(button, true) -- reachable from the top row (Gamepad.lua)
 
     local retried = false
     local function place()
@@ -356,9 +357,25 @@ local function CreatePopup()
     cancel:SetPoint("RIGHT", destroy, "LEFT", -8, 0)
     cancel:SetScript("OnClick", function() popup:Hide() end)
 
+    -- In gamepad mode A destroys, B cancels and Y flips Don't ask again
+    -- (Gamepad.lua); the buttons and the switch show which.
+    local gamepadDialog = {
+        confirm = function() if destroy:IsVisible() then destroy:Click() end end,
+        cancel = function() popup:Hide() end,
+        toggle = function() if popup.dontAsk:IsVisible() then popup.dontAsk:Click() end end,
+    }
+    popup.gamepadLabels = function()
+        local gamepad = ns.IsGamepadMode()
+        destroy.label:SetText((gamepad and ns.GamepadIcon("confirm") or "") .. L["Destroy"])
+        cancel.label:SetText((gamepad and ns.GamepadIcon("cancel") or "") .. L["Cancel"])
+        dontAskLabel:SetText((gamepad and ns.GamepadIcon("toggle") or "") .. L["Don't ask again when destroying items"])
+        ns.SetGamepadDialog(gamepadDialog)
+    end
+
     -- Closed without destroying (Cancel, Escape...): Make room stops waiting
     -- to loot.
     popup:SetScript("OnHide", function(self)
+        ns.SetGamepadDialog(nil)
         if not self.destroyed and ns.OnDestroyCancelled then ns.OnDestroyCancelled() end
         self.destroyed = false
     end)
@@ -379,6 +396,7 @@ local function CreatePopup()
     end)
     popup:SetScript("OnShow", function(self)
         if not InCombatLockdown() then self:SetPropagateKeyboardInput(true) end
+        self.gamepadLabels()
         PlaySound(SOUNDKIT and SOUNDKIT.IG_MAINMENU_OPEN or 850)
     end)
 end

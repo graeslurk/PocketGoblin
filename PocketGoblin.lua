@@ -1599,6 +1599,7 @@ do
         ns.DebugDestroyButtons(add)
         if ns.DebugMakeRoom then ns.DebugMakeRoom(add) end
         if ns.DebugSortButton then ns.DebugSortButton(add) else add("Sort button: BagSort.lua not loaded") end
+        if ns.DebugGamepad then ns.DebugGamepad(add) end
         add("Upgrades judged by %s; arrow %s (needs Pawn), keep rule %s.", ns.UpgradeSource(),
             db.upgradeIcon and "on" or "off", db.protectUpgrades and "on" or "off")
         add("Disenchant: %s, keep rule %s.", KnowsDisenchant() and "known" or "not known",

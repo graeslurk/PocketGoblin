@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.17.1
+
+Fixed:
+- **Gamepad navigation in the bags**: with the game's gamepad mode on, moving right into the last column of the combined bags jumped to Pocket Goblin's buttons in the title bar. Now the item slots move as they should, and up from any slot in the top row goes to the nearest of the sort, destroy and open buttons, with left and right between them and down back to the bag. A clicks the one you're on. In the destroy confirmation, A destroys, B cancels and Y flips *Don't ask again*, with the controller's icons next to each
+
 ## 1.17.0
 
 New:

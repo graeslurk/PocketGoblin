@@ -1,6 +1,9 @@
 # Changelog
 
-## 1.17.1
+## 1.18.0
+
+New:
+- **Controller Forever's bags**: Pocket Goblin now works in CF Bags, Controller Forever's own bag window. Its icons show on the item tiles, in place of CF's coin on grey items. Press Y on an item for **Pocket Goblin: Sells It / Keeps It**, where A puts it on your auto-sell or keep list or takes it off, and on junk for **Pocket Goblin: Destroy**, where A asks and A again destroys it. Start's options have **Open Containers** and **Destroy Cheapest Junk**, which lights the junk and asks first. The same two are chips in the header for the mouse or the touch screen
 
 Fixed:
 - **Gamepad navigation in the bags**: with the game's gamepad mode on, moving right into the last column of the combined bags jumped to Pocket Goblin's buttons in the title bar. Now the item slots move as they should, and up from any slot in the top row goes to the nearest of the sort, destroy and open buttons, with left and right between them and down back to the bag. A clicks the one you're on. In the destroy confirmation, A destroys, B cancels and Y flips *Don't ask again*, with the controller's icons next to each

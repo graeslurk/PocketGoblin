@@ -13,6 +13,7 @@ sells in batches small enough that you can buy anything back. Made for
 - **Safe by default**: upgrades, quest gear, equipment sets, profession tools and gear you swap to are never sold, and good gear waits for your OK
 - **Smarter than "sell greys"**: white gear past the starting levels, food you've outgrown, soulbound gear you can't use and recipes you know, all as rules you can turn on or off
 - **Room when you need it**: a trash can for your cheapest junk, and a button on the loot window that makes room and loots in one click
+- **Finds you gold**: spots vendor goods that go for more at the auction house, and points you to vendors nearby that may have some
 - **Works with your bags**: the default bags, Baganator, Bagnon, EllesmereUI and Controller Forever, with a mouse or a gamepad
 - **A ledger of every copper**: what you sold, what repairs cost, and gold per day across all your characters
 
@@ -69,6 +70,24 @@ count.
 - **Auto-repair**, optionally from guild funds
 - **Suggestions**: sell the same item yourself three times and your goblin offers to auto-sell it; buy back something it sold twice and it offers to keep it
 - **Warns** when another addon also sells junk at vendors (OneForAll, Naowh Forever, RestedXP Guides, Leatrix Plus, Scrap and many more), since two sellers can sell what you meant to keep. The warning names the option to turn off
+
+## Worth reselling
+
+Some vendors sell things for much less than they go for at the auction house,
+often recipes. Your goblin points them out while you're passing by anyway:
+
+- **At a vendor**, the vendor panel lists what's worth buying, with the profit after the auction house's cut and a **Buy** button. What you buy to resell is kept from the junk sale for 30 days
+- **Out in the world**, a small card with an arrow shows the nearest vendor that may have something, and a list shows all of them in range. Click one in the list to keep it on the card until you've been there
+- **Your limits**: how near, the least profit, how often it has to sell and which kinds of goods. White weapons and armor are left out unless you want them
+- **Right-click** a vendor in the list to ignore it or one of its items, or to mark it on the map. A vendor you've visited comes back after 8 hours, or the time you choose
+
+The list says what a vendor *may* have: many of these goods are limited, so
+someone may have been there first.
+
+This needs prices from **Auctionator** or **TradeSkillMaster**. It works best
+with TradeSkillMaster and its desktop app, which also know how often things
+sell. With only Auctionator, scan the auction house at least once a week, and
+check that an item really sells before you buy it.
 
 ## In your bags
 
@@ -136,6 +155,7 @@ Cheapest Junk.
 | `/goblin` | Open the window |
 | `/goblin settings` | Open the settings |
 | `/goblin sell` | Sell junk now (vendor must be open) |
+| `/goblin resale` | Open or close the list of nearby vendors with goods worth reselling |
 | `/goblin sort` | Stack and sort your bags |
 | `/goblin add`, `keep`, `remove <item>` | Put an item on a list, or take it off |
 | `/goblin list` | Show your lists in chat |

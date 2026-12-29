@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.20.0
+
+New:
+- **Worth reselling**: your goblin spots what vendors sell for less than it goes for at the auction house. The vendor panel lists it with the profit and a **Buy** button, and what you buy to resell is kept from the junk sale for 30 days. Needs Auctionator or TradeSkillMaster, and works best with TradeSkillMaster and its desktop app, which also know how often things sell
+- **Vendors nearby**: a small card with an arrow shows the nearest vendor that may have something to resell, and a list shows all of them in range. Click a vendor in the list to keep it on the card until you've been there. Right-click it to ignore it or one of its items, or to mark it on the map. A vendor you've visited comes back after 8 hours, or the time you choose. Neither opens in a fight, on a flight or in a dungeon
+- **Your limits**: on the Vendor page, choose how near a vendor has to be, the least profit, how often something has to sell, and which kinds of goods to point out. White weapons and armor are left out at first. Everything there can be turned off
+- `/goblin resale` opens or closes the list
+
 ## 1.19.0
 
 New:

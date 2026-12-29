@@ -1,8 +1,9 @@
 -- Pocket Goblin's panel next to the vendor window: a warning when another
--- addon also sells junk, a "Sell junk" button with what it would sell,
--- the items that wait for your OK before they're sold, an auto-sell suggestion for items you keep
--- selling yourself, what you can buy back (a button each, or all at once),
--- and what this visit earned.
+-- addon also sells junk, a "Sell junk" button with what it would sell, the
+-- vendor's goods worth reselling (Resale.lua), an auto-sell suggestion for
+-- items you keep selling yourself, the items that wait for your OK before
+-- they're sold, what you can buy back (a button each, or all at once), and
+-- what this visit earned.
 
 local ADDON_NAME, ns = ...
 local L = ns.L
@@ -16,6 +17,7 @@ local SECTION_HEIGHT = 30  -- "BUY BACK" heading and the Buy back all button
 local ROW_HEIGHT = 28
 local ASK_ROW_HEIGHT = 42
 local MAX_ASK_ROWS = 6
+local MAX_RESALE_ROWS = 3
 local MORE_HEIGHT = 20     -- "and 3 more" under the asked items
 local FOOTER_HEIGHT = 36
 local MAX_ROWS = 12 -- the vendor's buyback list holds 12 items
@@ -23,6 +25,7 @@ local MAX_ROWS = 12 -- the vendor's buyback list holds 12 items
 local panel
 local rows = {}
 local askRows = {}
+local resaleRows = {}
 local WARNING_COLOR = { 1, 0.6, 0.25, 1 }
 local BORDER_COLOR = { 0.17, 0.17, 0.19, 1 }
 local dismissed = false -- closed with the X for this vendor visit
@@ -87,16 +90,16 @@ local function UpdateRow(row, sold)
     row.value:SetText(GetMoneyString(sold.value, true))
 end
 
--- A row for an item that waits for your OK: name, value and why it would
--- sell, with Keep and Sell buttons.
-local function CreateAskRow()
+-- A two-line row: the item's icon and name, and a line of details that
+-- gets the row's full width, as the buttons (added by the caller) sit
+-- level with the name.
+local function CreateTallRow()
     local UI = ns.UI
     local row = CreateFrame("Frame", nil, panel)
     row:SetHeight(ASK_ROW_HEIGHT)
     row:EnableMouse(true)
-
-    local hover = UI.Rounded(row, "BACKGROUND", { 1, 1, 1, 0.045 })
-    hover:Hide()
+    row.hover = UI.Rounded(row, "BACKGROUND", { 1, 1, 1, 0.045 })
+    row.hover:Hide()
 
     row.border = row:CreateTexture(nil, "ARTWORK", nil, 1)
     row.border:SetSize(26, 26)
@@ -105,9 +108,26 @@ local function CreateAskRow()
     row.icon:SetSize(24, 24)
     row.icon:SetPoint("CENTER", row.border)
     row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    row.name = UI.Text(row, 12, UI.C.text)
+    row.name:SetPoint("TOPLEFT", row.border, "TOPRIGHT", 6, 0)
+    row.name:SetWordWrap(false)
+    row.detail = UI.Text(row, 11, UI.C.muted)
+    row.detail:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -6)
+    row.detail:SetPoint("RIGHT", -2, 0)
+    row.detail:SetWordWrap(false)
 
-    -- The buttons sit level with the name, so the value and reason
-    -- underneath get the row's full width.
+    row:SetScript("OnLeave", function()
+        row.hover:Hide()
+        GameTooltip_Hide()
+    end)
+    return row
+end
+
+-- A row for an item that waits for your OK: name, value and why it would
+-- sell, with Keep and Sell buttons.
+local function CreateAskRow()
+    local UI = ns.UI
+    local row = CreateTallRow()
     row.sell = UI.CreateButton(row, L["Sell"], 44, true)
     row.sell:SetHeight(22)
     row.sell:SetPoint("TOPRIGHT", -2, -3)
@@ -124,24 +144,12 @@ local function CreateAskRow()
     end)
     row.keep:HookScript("OnLeave", GameTooltip_Hide)
 
-    row.name = UI.Text(row, 12, UI.C.text)
-    row.name:SetPoint("TOPLEFT", row.border, "TOPRIGHT", 6, 0) -- level with the buttons
     row.name:SetPoint("RIGHT", row.keep, "LEFT", -6, 0)
-    row.name:SetWordWrap(false)
-    row.detail = UI.Text(row, 11, UI.C.muted)
-    row.detail:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -6)
-    row.detail:SetPoint("RIGHT", -2, 0)
-    row.detail:SetWordWrap(false)
-
     row:SetScript("OnEnter", function(self)
-        hover:Show()
+        self.hover:Show()
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetBagItem(self.entry.bag, self.entry.slot)
         GameTooltip:Show()
-    end)
-    row:SetScript("OnLeave", function()
-        hover:Hide()
-        GameTooltip_Hide()
     end)
     return row
 end
@@ -158,6 +166,53 @@ local function UpdateAskRow(row, entry, busy)
     row.detail:SetText(GetMoneyString(entry.value, true) .. "  |cff8a8b93" .. (ns.REASONS[entry.reason] or "") .. "|r")
     row.sell:SetEnabled(not busy)
     row.keep:SetEnabled(not busy)
+end
+
+-- A row for one of the vendor's goods that's worth reselling: what it
+-- brings in, with a Buy button. The text keeps clear of the button and
+-- wraps instead, so the row is as tall as it needs (UpdateResaleRow).
+local RESALE_TEXT_LEFT, RESALE_BUTTON = 36, 46
+local RESALE_TEXT_WIDTH = WIDTH - 16 - RESALE_TEXT_LEFT - RESALE_BUTTON - 8
+
+local function CreateResaleRow()
+    local row = CreateTallRow()
+    row.buy = ns.UI.CreateButton(row, L["Buy"], RESALE_BUTTON - 2, true)
+    row.buy:SetHeight(22)
+    row.buy:SetPoint("RIGHT", -2, 0)
+    row.buy:SetScript("OnClick", function() ns.BuyToResell(row.find) end)
+    row.name:ClearAllPoints()
+    row.name:SetPoint("TOPLEFT", RESALE_TEXT_LEFT, -5)
+    row.detail:ClearAllPoints()
+    row.detail:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -4)
+    row.detail:SetSpacing(2)
+    for _, text in ipairs({ row.name, row.detail }) do
+        text:SetWidth(RESALE_TEXT_WIDTH)
+        text:SetWordWrap(true)
+    end
+    row:SetScript("OnEnter", function(self)
+        self.hover:Show()
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetMerchantItem(self.find.index)
+        ns.AddResaleTooltip(self.find)
+        GameTooltip:Show()
+    end)
+    row:SetScript("OnMouseUp", function(self, button)
+        if button == "RightButton" then ns.HideResale(self.find.itemID) end
+    end)
+    return row
+end
+
+local function UpdateResaleRow(row, find, busy)
+    row.find = find
+    local _, _, quality = C_Item.GetItemInfo(find.itemID)
+    row.icon:SetTexture(select(5, C_Item.GetItemInfoInstant(find.itemID)))
+    local color = QualityColor(quality)
+    row.border:SetColorTexture(color[1], color[2], color[3], 0.9)
+    row.name:SetText(ns.ResaleName(find.itemID) or "?")
+    row.name:SetTextColor(color[1], color[2], color[3])
+    row.detail:SetText(ns.ResaleDetail(find, true))
+    row:SetHeight(math.max(ASK_ROW_HEIGHT, math.ceil(5 + row.name:GetStringHeight() + 4 + row.detail:GetStringHeight() + 5)))
+    row.buy:SetEnabled(not busy and find.cost <= GetMoney())
 end
 
 local function CreatePanel()
@@ -255,6 +310,20 @@ local function CreatePanel()
     panel.sell:SetHeight(28)
     panel.sell:SetPoint("TOPRIGHT", -12, -10)
     panel.sell:SetScript("OnClick", function() ns.SellJunk(true) end)
+
+    -- Worth reselling: a heading over the vendor's goods that are.
+    local resale = CreateFrame("Frame", nil, panel)
+    resale:SetHeight(SECTION_HEIGHT)
+    local resaleLine = resale:CreateTexture(nil, "ARTWORK")
+    resaleLine:SetColorTexture(1, 1, 1, 0.06)
+    resaleLine:SetHeight(1)
+    resaleLine:SetPoint("TOPLEFT", 1, 0)
+    resaleLine:SetPoint("TOPRIGHT", -1, 0)
+    local resaleLabel = UI.Text(resale, 11, C.gold)
+    resaleLabel:SetPoint("LEFT", 14, -1)
+    resaleLabel:SetText(L["WORTH RESELLING"])
+    resale.more = UI.Text(panel, 11, C.muted)
+    panel.resale = resale
 
     -- Suggestion: an item you keep selling yourself (auto-sell it?) or keep
     -- buying back (keep it?), with yes and no buttons.
@@ -369,6 +438,7 @@ local function CreatePanel()
             if row:IsVisible() then return row.sell end
         end
         if panel.suggest:IsVisible() then return panel.suggest.yes end
+        if resaleRows[1] and resaleRows[1]:IsVisible() then return resaleRows[1].buy end
         if rows[1] and rows[1]:IsVisible() then return rows[1].buy end
     end, function(focused)
         local color = focused and C.gold or BORDER_COLOR
@@ -430,6 +500,38 @@ function ns.UpdateMerchantPanel()
     panel.sellArea:SetPoint("TOPLEFT", 0, -y)
     panel.sellArea:SetPoint("TOPRIGHT", 0, -y)
     y = y + SELL_HEIGHT
+
+    -- The vendor's goods worth reselling, right under selling.
+    local finds = ns.ResaleFinds()
+    local resale = panel.resale
+    local shownFinds = math.min(#finds, MAX_RESALE_ROWS)
+    resale:SetShown(shownFinds > 0)
+    resale.more:SetShown(#finds > shownFinds)
+    if shownFinds > 0 then
+        resale:SetPoint("TOPLEFT", 0, -y)
+        resale:SetPoint("TOPRIGHT", 0, -y)
+        y = y + SECTION_HEIGHT
+        for i = 1, shownFinds do
+            local row = resaleRows[i] or CreateResaleRow()
+            resaleRows[i] = row
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", 8, -y)
+            row:SetPoint("TOPRIGHT", -8, -y)
+            UpdateResaleRow(row, finds[i], busy)
+            row:Show()
+            y = y + row:GetHeight()
+        end
+        if #finds > shownFinds then
+            resale.more:SetText((L["and %d more"]):format(#finds - shownFinds))
+            resale.more:ClearAllPoints()
+            resale.more:SetPoint("TOPLEFT", 14, -y - 3)
+            y = y + MORE_HEIGHT
+        end
+        y = y + 6
+    end
+    for i = shownFinds + 1, #resaleRows do
+        resaleRows[i]:Hide()
+    end
 
     -- The suggestion, if there is one, sits between selling and buying back.
     local suggestID, suggestCount, suggestKind = ns.GetSuggestion()

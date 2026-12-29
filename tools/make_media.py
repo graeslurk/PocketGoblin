@@ -267,6 +267,12 @@ def main():
         return min(bars, arrow)
     render("icon-sort", 32, 32, sort)
 
+    # Points up; Resale.lua turns it towards a vendor. Twice the size, as a
+    # turned small texture looks ragged.
+    def arrow(x, y):
+        return polygon(x / 2, y / 2, [(16, 4), (26, 27), (16, 21.5), (6, 27)]) * 2 - 1.5
+    render("icon-arrow", 64, 64, arrow)
+
     # Mood faces: a goblin head with long pointed ears, slanted eyes and a
     # grin. One flat shape with cut-outs for the details.
     # Goblin face cut-outs for each mood, drawn around (26, 31).

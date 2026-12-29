@@ -94,6 +94,21 @@ local LINES = {
         L["Sorted! Now I can actually find things to sell."],
         L["Your bags are in order, boss. Don't mess them up."],
     },
+    -- item, what it costs, what it goes for
+    resaleHere = {
+        L["Psst, boss! %s costs %s here and goes for about %s at the auction house."],
+        L["Buy low, sell high! %s: %s here, about %s at the auction house."],
+        L["This vendor can't count! %s for %s, and it's worth about %s at the auction house."],
+        L["I smell profit: %s. %s here, about %s at the auction house."],
+    },
+    -- nothing; over a vendor's name on the card, so short
+    resaleNear = {
+        L["Psst! Quick detour, boss?"],
+        L["I smell profit nearby."],
+        L["Someone's selling too cheap."],
+        L["Buy low, sell high!"],
+        L["Got a minute? There's gold in it."],
+    },
     -- free slots
     bagsLow = {
         L["Oi! Only %d bag slots left. Want me to toss something?"],

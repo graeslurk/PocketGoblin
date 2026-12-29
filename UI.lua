@@ -2115,6 +2115,71 @@ do
                 SettingToggle("merchantPanel", ns.UpdateMerchantPanel))
             finish()
 
+            card, finish = addCard(L["Worth reselling"])
+            AddRow(card, L["Point out goods at a vendor"],
+                L["What a vendor sells for less than it goes for at the auction house, on the vendor panel with a Buy "
+                    .. "button. What you buy is kept from the junk sale. Needs Auctionator or TradeSkillMaster."],
+                SettingToggle("resale", ns.ResaleChanged))
+            NewsDot(card, "resale")
+            AddRow(card, L["Card for the nearest vendor"],
+                L["A small card with an arrow to the nearest vendor in range that may have something to resell."],
+                SettingToggle("resaleNearby", ns.ResaleChanged))
+            NewsDot(card, "resaleNearby")
+            AddDependentRow(card, "resaleNearby", L["Where the card shows"],
+                L["Show the card and drag it where you want it."],
+                function(parent)
+                    local show = CreateButton(parent, L["Show or hide"], 110)
+                    show:SetScript("OnClick", ns.TestResaleCard)
+                    return show
+                end)
+            AddRow(card, L["Open the list on its own"],
+                L["A small list of all such vendors in range. Click one to keep it on the card until you've been there."],
+                SettingToggle("resaleList", ns.ResaleChanged))
+            NewsDot(card, "resaleList")
+            AddRow(card, L["Open the list yourself"], L["Then it stays open. Also /goblin resale."],
+                function(parent)
+                    local show = CreateButton(parent, L["Show or hide"], 110)
+                    show:SetScript("OnClick", function() ns.ToggleResaleList() end)
+                    return show
+                end)
+            AddRow(card, L["How near"], L["How far you're willing to go, for the card and the list."],
+                function(parent) return CreateDropdown(parent, 156, ns.ResaleRangeText, ns.ResaleRangeMenu) end)
+            AddRow(card, L["Show a visited vendor again after"],
+                L["How long a vendor you've opened is left out of the card and the list."],
+                function(parent) return CreateDropdown(parent, 156, ns.ResaleAfterText, ns.ResaleAfterMenu) end)
+            AddRow(card, L["What to point out"], L["Turn off the kinds of goods you don't care for. White weapons and armor seldom bring in much."],
+                function(parent) return CreateDropdown(parent, 236, ns.ResaleKindsText, ns.ResaleKindsMenu) end)
+            AddRow(card, L["Least profit"],
+                L["What one has to bring in after the auction house's 5% cut. Also at least a quarter of what it costs."],
+                function(parent)
+                    return CreateMoneyInput(parent, VALUABLE_LIMITS,
+                        function() return ns.db.resaleProfit end,
+                        function(copper)
+                            ns.db.resaleProfit = copper
+                            ns.ResaleChanged()
+                        end)
+                end)
+            -- Only TradeSkillMaster knows how often things sell.
+            if select(2, ns.AuctionAddons()) then
+                AddRow(card, L["Sells at least"],
+                    L["How many of the auctions for it have to sell, by TradeSkillMaster's numbers for your region."],
+                    function(parent)
+                        return CreateSlider(parent, 0, 50, 5, function() return ns.db.resaleOdds end,
+                            function(value) return value < 0.5 and L["Any"] or ("%d%%"):format(value + 0.5) end,
+                            function(value)
+                                ns.db.resaleOdds = math.floor(value + 0.5)
+                                ns.ResaleChanged()
+                            end)
+                    end)
+                AddRow(card, L["Sold per day at least"],
+                    L["How many have to sell a day at an average auction house in your region, by TradeSkillMaster. 0.5 is one every two days."],
+                    function(parent) return CreateDropdown(parent, 156, ns.ResaleSoldText, ns.ResaleSoldMenu) end)
+            end
+            AddRow(card, L["Ignored items and vendors"],
+                L["Right-click a vendor in the list or on the card, or an item on the vendor panel, to ignore it. Bring it back here."],
+                function(parent) return CreateDropdown(parent, 156, ns.IgnoredResaleText, ns.IgnoredResaleMenu) end)
+            finish()
+
             card, finish = addCard(L["Repairs"])
             AddRow(card, L["Repair at vendors"], L["Repair all your gear whenever you visit a vendor that can repair."],
                 SettingToggle("autoRepair"))
@@ -3724,6 +3789,7 @@ do
                 { "/goblin", L["Open or close this window"] },
                 { "/goblin sell", L["Sell junk now (vendor must be open)"] },
                 { "/goblin sort", L["Stack and sort your bags"] },
+                { "/goblin resale", L["Open or close the list of nearby vendors that may have something worth reselling"] },
                 { "/goblin add, keep, remove <item>", L["Put an item on a list, or take it off, by link or item ID"] },
                 { "/goblin list", L["Print your lists in chat"] },
                 { "/goblin minimap", L["Show or hide the minimap button"] },

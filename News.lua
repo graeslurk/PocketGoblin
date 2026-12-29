@@ -13,6 +13,18 @@ local L = ns.L
 -- a dot.
 ns.WHATS_NEW = {
     {
+        version = "1.20.0",
+        chat = L["your goblin spots vendor goods worth reselling at the auction house"],
+        points = {
+            { text = L["Worth reselling: the vendor panel shows what a vendor sells for less than it goes for at the auction house, with a Buy button. Needs Auctionator or TradeSkillMaster."],
+                page = "vendor", setting = "resale" },
+            { text = L["A card with an arrow shows the nearest vendor that may have something to resell."],
+                page = "vendor", setting = "resaleNearby" },
+            { text = L["A list shows all such vendors in range. Click one to keep it on the card, or right-click to ignore it. /goblin resale opens it."],
+                page = "vendor", setting = "resaleList" },
+        },
+    },
+    {
         version = "1.19.0",
         chat = L["the vendor panel works with a gamepad"],
         points = {

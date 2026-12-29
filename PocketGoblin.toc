@@ -14,6 +14,7 @@
 Locales/Locales.lua
 
 QuestGear.lua
+VendorGoods.lua
 Voice.lua
 PocketGoblin.lua
 UI.lua
@@ -27,5 +28,6 @@ BagSort.lua
 Gamepad.lua
 ControllerForever.lua
 MerchantPanel.lua
+Resale.lua
 News.lua
 Tour.lua

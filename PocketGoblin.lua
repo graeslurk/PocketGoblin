@@ -167,6 +167,16 @@ local defaults = {
     keepAuction = true,  -- with an auction addon, never sell items that earn at least...
     auctionProfit = 1000, -- ...this much copper more there than at a vendor (10 silver), after the house's cut
     auctionSource = "auctionator", -- with both auction addons, whose price comes first: auctionator or tsm
+    resale = true,        -- point out vendor goods worth reselling at the auction house (Resale.lua)...
+    resaleNearby = true,  -- ...and, on a card, the nearest vendor that may have some...
+    resaleList = true,    -- ...and, on a list that opens on its own, all of them...
+    resaleRange = 150,    -- ...within this many yards; 100000 is the whole continent
+    resaleAfter = 8,      -- hours until a vendor you've opened shows there again
+    resaleProfit = 5000,  -- what one has to bring in, in copper (50 silver), after the house's cut
+    resaleOdds = 15,      -- how many of its auctions have to sell, in percent; only TradeSkillMaster knows
+    resaleSold = 0.5,     -- how many have to sell a day per auction house; only TradeSkillMaster knows
+    resaleSkip = {},      -- [item class ID] = true: goods of this kind aren't pointed out
+    resaleWhite = false,  -- also weapons and armor below green, which seldom bring in much
     keepIcon = true,  -- lock icon on items on the keep list
     setIcon = true,   -- the set's icon on items in an equipment set
     upgradeIcon = true, -- green arrow on gear Pawn calls an upgrade (needs Pawn)
@@ -432,12 +442,14 @@ end
 
 -- Which keep rule protects an item (link: the exact item, for random stats
 -- like "of the Bear"): "name" (plus the matching word),
--- "type", "valuable", "upgrade", "swapped", "disenchant" or "auction"; nil if
--- none does. bound: the
+-- "type", "valuable", "upgrade", "swapped", "disenchant", "auction" or
+-- "resale"; nil if none does. bound: the
 -- item in your bags is soulbound (so it can't be auctioned). Items you flag
 -- yourself ignore these rules. Grey items only stay when they're an upgrade
--- for you: otherwise a vendor is the only place they're worth anything.
+-- for you or you bought them to resell: otherwise a vendor is the only place
+-- they're worth anything.
 local function KeepRule(itemID, bound, link)
+    if not bound and ns.BoughtToResell(itemID) then return "resale" end
     local name, _, quality, _, _, _, _, _, _, _, price = C_Item.GetItemInfo(itemID)
     if quality == POOR then
         if db.protectUpgrades and IsUpgrade(itemID, link) then return "upgrade" end
@@ -473,6 +485,7 @@ function ns.KeepRuleText(rule, word)
     if rule == "disenchant" then return L["for disenchanting"] end
     if rule == "swapped" then return L["gear you swap to"] end
     if rule == "auction" then return L["worth more at the auction house"] end
+    if rule == "resale" then return L["bought to resell"] end
     return L["worth more than "] .. GetMoneyString(db.keepValueLimit, true)
 end
 
@@ -480,7 +493,7 @@ end
 -- quality (for items that aren't in the bags).
 local function IsJunk(itemID, quality)
     local flag = db.items[itemID]
-    if flag == true and WorthAuctioning(itemID) then return false end
+    if flag == true and (WorthAuctioning(itemID) or ns.BoughtToResell(itemID)) then return false end
     if flag ~= nil then return flag end
     if KeepRule(itemID) then return false end
     return db.sellGreys and quality == POOR
@@ -736,6 +749,30 @@ do
                 local price = source.price(itemID)
                 if price then return price, source.name end
             end
+        end
+
+        -- For reselling (Resale.lua): the lowest of what the addons say an item
+        -- goes for, in copper, so one hopeful listing doesn't make it look
+        -- good: Auctionator's cheapest listing, and TSM's, with its market
+        -- value, its longer average and what it sold for across the region.
+        -- Also how many of its auctions sell, 0 to 1, and how many sell a day
+        -- per auction house, which only TSM knows. nil for what isn't known.
+        local TSM_PRICES = { "dbminbuyout", "dbmarket", "dbhistorical", "dbregionsaleavg" }
+        function ns.ResalePrice(itemID)
+            local lowest, odds, sold = FromAuctionator(itemID), nil, nil
+            if TSM_API and TSM_API.GetCustomPriceValue then
+                local item = "i:" .. itemID
+                for _, source in ipairs(TSM_PRICES) do
+                    local ok, price = pcall(TSM_API.GetCustomPriceValue, source, item)
+                    if ok and type(price) == "number" and price > 0 and price < (lowest or math.huge) then lowest = price end
+                end
+                -- It answers in whole numbers, so in thousandths.
+                local ok, rate = pcall(TSM_API.GetCustomPriceValue, "dbregionsalerate * 1000", item)
+                if ok and type(rate) == "number" then odds = rate / 1000 end
+                local known, daily = pcall(TSM_API.GetCustomPriceValue, "dbregionsoldperday * 1000", item)
+                if known and type(daily) == "number" then sold = daily / 1000 end
+            end
+            return lowest, odds, sold
         end
 
         -- What the materials from disenchanting an item sell for, in copper, and
@@ -1103,7 +1140,8 @@ do
     end
 
     -- Why the item in a bag slot will be sold, or nil if it won't: your lists
-    -- first (an auto-sell item worth more at the auction house waits), then
+    -- first (an auto-sell item worth more at the auction house waits, and so
+    -- does one you bought to resell), then
     -- equipment sets, then the junk rules. The keep rules come last and only
     -- for items a rule would sell: they're the slower checks (equipped item
     -- levels, auction prices), and most items in the bags aren't junk.
@@ -1112,7 +1150,10 @@ do
         local itemID = info.itemID
         local flag = db.items[itemID]
         if flag ~= nil then
-            if flag and not ignoreKeepRules and WorthAuctioning(itemID, info.isBound) then return nil end
+            if flag and not ignoreKeepRules and (WorthAuctioning(itemID, info.isBound)
+                or not info.isBound and ns.BoughtToResell(itemID)) then
+                return nil
+            end
             return flag and "flagged" or nil
         end
         if InEquipmentSet(bag, slot) then return nil end
@@ -1602,6 +1643,7 @@ do
         if ns.DebugGamepad then ns.DebugGamepad(add) end
         if ns.DebugGamepadPanels then ns.DebugGamepadPanels(add) end
         if ns.DebugControllerForever then ns.DebugControllerForever(add) end
+        ns.DebugResale(add)
         add("Upgrades judged by %s; arrow %s (needs Pawn), keep rule %s.", ns.UpgradeSource(),
             db.upgradeIcon and "on" or "off", db.protectUpgrades and "on" or "off")
         add("Disenchant: %s, keep rule %s.", KnowsDisenchant() and "known" or "not known",
@@ -2950,6 +2992,9 @@ local function AddTooltipLine(tooltip, data)
         local value = price > 0 and GetMoneyString(price * count, true) or L["no value"]
         tooltip:AddDoubleLine(L["Pocket Goblin: sells ("] .. REASONS[reason] .. ")",
             value .. (count > 1 and ("  |cff8a8b93x" .. count .. "|r") or ""), 1, 0.82, 0, 1, 1, 1)
+    elseif flag == true and info and info.itemID == data.id and not info.isBound and ns.BoughtToResell(data.id) then
+        tooltip:AddLine(L["Pocket Goblin: kept ("] .. ns.KeepRuleText("resale") .. ")",
+            LOCK_COLOR[1], LOCK_COLOR[2], LOCK_COLOR[3], true)
     elseif flag == true and info and info.itemID == data.id and WorthAuctioning(data.id, info.isBound) then
         tooltip:AddLine(L["Pocket Goblin: kept ("] .. ns.KeepRuleText("auction") .. ")",
             LOCK_COLOR[1], LOCK_COLOR[2], LOCK_COLOR[3], true)
@@ -3005,6 +3050,7 @@ do
         print(L["  /goblin profile [name] - show or switch this character's profile"])
         print(L["  /goblin sell - sell now (vendor must be open)"])
         print(L["  /goblin sort - stack and sort your bags"])
+        print(L["  /goblin resale - open or close the list of nearby vendors that may have something worth reselling"])
         print(L["  /goblin auto - toggle selling when a vendor opens ("] .. OnOff(db.autoSell) .. ")")
         print(L["  /goblin greys - toggle selling all grey items ("] .. OnOff(db.sellGreys) .. ")")
         print(L["  /goblin add <item> - always sell an item"])
@@ -3043,6 +3089,8 @@ do
             SellJunk(true)
         elseif cmd == "sort" then
             ns.SortBags()
+        elseif cmd == "resale" then
+            ns.ToggleResaleList()
         elseif cmd == "auto" then
             db.autoSell = not db.autoSell
             Print(L["Auto-sell on vendor open: %s"], OnOff(db.autoSell))
